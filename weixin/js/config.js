@@ -7,10 +7,10 @@ const DESIGN_H = 960
 // Grid
 const GRID_COLS = 8
 const GRID_ROWS = 10
-const TILE_W = 80
+const TILE_W = 77
 const TILE_H = 70
 
-// Hero starting position (in grid coords, y=0 is bottom)
+// C++ Cross: row 0 is the top, row 9 is the bottom.
 const HERO_START = { col: 4, row: 5 }
 const HERO_INIT_BLOOD = 3
 const MAX_MONSTERS = 6
@@ -45,7 +45,7 @@ const MONSTER = {
 // Prop score
 const PROP_SCORE = {
   1: 500, // bomb
-  2: 500, // cherry
+  2: 1000, // CCherry::OnDeath adds 500 through the base and 500 directly.
   3: 500, // redheart
   4: 500, // shoes
 }
@@ -155,7 +155,7 @@ const IMAGE_FILES = {
 }
 
 // All 30 levels parsed from ofboxxml.xml
-// Map: row 0 = bottom (y=0), row 9 = top (y=9)
+// Map: row 0 = top, row 9 = bottom, matching Resources/ofboxxml.xml.
 // Tile types: 0=empty, 1=box, 2=stone, 3=smalltree, 4=flower, 5=bigtree
 // Monster types: 6=bug, 7=red, 8=purple
 const LEVELS = [

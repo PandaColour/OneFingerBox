@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OneFingerBox · 微信小游戏预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#14291e;color:#ecf5dd;font:16px system-ui;display:flex;justify-content:center;gap:48px;padding:32px}main{max-width:370px;padding-top:40px}h1{font-size:38px;letter-spacing:-1px;margin-bottom:12px}p{line-height:1.7;color:#c2d1bd}button,select{background:#d8ed9a;color:#183423;border:0;border-radius:8px;padding:12px 16px;font:inherit;cursor:pointer;margin:0 8px 12px 0}button.secondary{background:#345440;color:#eef8de}iframe{width:390px;height:844px;border:6px solid #486246;border-radius:24px;background:#204f36;box-shadow:0 25px 60px #09150f}pre{white-space:pre-wrap;font:13px/1.6 ui-monospace;color:#cfe7ab}small{color:#91aa8e}@media(max-width:820px){body{flex-direction:column;padding:12px;align-items:center;gap:16px}main{padding:0;max-width:390px}h1{font-size:26px}iframe{max-width:100%;border-radius:12px}}
+</style>
+<main><small>ONE FINGER. A BOX OF POSSIBILITIES.</small><h1>一指推箱</h1><p>点空地移动，点身旁的箱子推动。利用箱子击退怪物，收集道具，闯过 30 个关卡。</p>
+<p>保留像素风格、原尺寸与前后遮挡。四主题按钮用于静态外观对比；点「重新载入」可正常游玩。</p>
+<select id="device" aria-label="预览设备"><option value="390,844">手机 · 390 × 844</option><option value="375,667">小屏 · 375 × 667</option><option value="430,932">大屏 · 430 × 932</option><option value="640,960">原始比例 · 640 × 960</option></select>
+<div><button id="smoke">运行教程验收</button><button id="depth" class="secondary">检查前后遮挡</button><button id="reload" class="secondary">重新载入</button></div>
+<div><button id="theme-normal">正常模式</button><button id="theme-garden">花园模式</button><button id="theme-ice">冰雪模式</button><button id="theme-hell">地狱模式</button><button id="theme-pause" class="secondary">主题暂停页</button><button id="theme-result" class="secondary">主题结算页</button><button id="theme-alpha" class="secondary">检查透明与原图</button><button id="levels" class="secondary">查看选关页</button></div>
+<div><button id="dense-garden" class="secondary">花园第4关</button><button id="dense-ice" class="secondary">冰雪第6关</button><button id="dense-hell" class="secondary">地狱第8关</button><button id="theme-lose" class="secondary">失败结算</button></div>
+<pre id="status">准备中…</pre><small>此页面为本地开发预览；微信 API 由浏览器适配层模拟。微信真机预览和正式审核在开发者工具中完成。</small>
+</main><iframe id="phone" src="/preview/game.html" title="OneFingerBox 游戏画面"></iframe>
+<script>
+const phone=document.querySelector('#phone'),status=document.querySelector('#status');
+document.querySelector('#device').onchange=e=>{const [w,h]=e.target.value.split(',');phone.style.width=w+'px';phone.style.height=h+'px'};
+document.querySelector('#reload').onclick=()=>phone.contentWindow.location.reload();
+let themeLevel=2;
+for(const [id,level] of [['garden',4],['ice',6],['hell',8]]) document.querySelector('#dense-'+id).onclick=()=>{themeLevel=level;status.textContent=JSON.stringify(phone.contentWindow.showDenseThemeFixture(level),null,2)};
+for(const [id,level] of [['normal',2],['garden',3],['ice',5],['hell',7]]) document.querySelector('#theme-'+id).onclick=()=>{themeLevel=level;status.textContent=JSON.stringify(phone.contentWindow.showThemeFixture(level),null,2)};
+for(const [id,screen] of [['pause','setting'],['result','result'],['lose','lose']]) document.querySelector('#theme-'+id).onclick=()=>{status.textContent=JSON.stringify(phone.contentWindow.showThemeFixture(themeLevel,screen),null,2)};
+document.querySelector('#theme-alpha').onclick=()=>{status.textContent=JSON.stringify(phone.contentWindow.checkThemeAlpha(),null,2)};
+document.querySelector('#levels').onclick=()=>{phone.contentWindow.ofb.scenes.showScene('level');phone.contentWindow.ofb.scenes.render()};
+document.querySelector('#smoke').onclick=async()=>{status.textContent='正在验收教程、暂停恢复、下一关…';try{const result=await phone.contentWindow.runSmoke();status.textContent=JSON.stringify(result,null,2)}catch(e){status.textContent='FAIL: '+e.message}};
+document.querySelector('#depth').onclick=()=>{phone.contentWindow.showDepthFixture();status.textContent='遮挡检查：角色每 4 秒在树后、树前交替；右侧箱子也在前后移动。实际使用游戏的排序器和渲染器。'};
+phone.onload=()=>{status.textContent='已载入。点击蓝色开始按钮进入游戏。'};
+</script></html>

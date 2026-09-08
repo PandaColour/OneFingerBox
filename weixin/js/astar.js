@@ -1,10 +1,12 @@
 // A* pathfinding algorithm
-// Grid coords: col (0-7), row (0-9), row 0 = bottom
+// Grid coords: col (0-7), row (0-9), row 0 = top
 
 class AStar {
   // Find path from start to end, avoiding obstacles
   // obstacles: Set of "col,row" strings
   static findPath(startCol, startRow, endCol, endRow, obstacles) {
+    const valid = (c, r) => Number.isInteger(c) && Number.isInteger(r) && c >= 0 && c < 8 && r >= 0 && r < 10
+    if (!valid(startCol, startRow) || !valid(endCol, endRow) || obstacles.has(endCol + ',' + endRow)) return null
     if (startCol === endCol && startRow === endRow) return []
 
     const key = (c, r) => c + ',' + r
@@ -28,16 +30,6 @@ class AStar {
       const curKey = key(current.col, current.row)
 
       if (current.col === endCol && current.row === endRow) {
-        // Reconstruct path
-        const path = []
-        let k = curKey
-        while (cameFrom[k]) {
-          const [c, r] = cameFrom[k].split(',').map(Number)
-          path.unshift({ col: current.col, row: current.row })
-          // Actually, store the move direction
-          k = cameFrom[k]
-        }
-        // Rebuild path properly
         return AStar.reconstructPath(cameFrom, curKey)
       }
 
@@ -62,7 +54,9 @@ class AStar {
           gScore[nk] = tentativeG
           fScore[nk] = tentativeG + AStar.heuristic(nc, nr, endCol, endRow)
 
-          if (!openSet.find(n => n.col === nc && n.row === nr)) {
+          const existing = openSet.find(n => n.col === nc && n.row === nr)
+          if (existing) existing.f = fScore[nk]
+          else {
             openSet.push({ col: nc, row: nr, f: fScore[nk] })
           }
         }

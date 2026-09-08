@@ -1,84 +1,45 @@
-// Setting scene
 const { DESIGN_W, DESIGN_H } = require('./config')
-
+const { themeForLevel } = require('./themes')
+const { SETTING_CONTROLS: BUTTONS, contains, drawControl } = require('./ui-controls')
 class SettingScene {
   constructor(rm, audio, onNavigate) {
-    this.rm = rm
-    this.audio = audio
-    this.onNavigate = onNavigate
-    this.fromGame = false
-    this.level = 1
+    this.rm = rm; this.audio = audio; this.onNavigate = onNavigate
+    this.fromGame = false; this.level = 1
   }
-
-  show(params) {
-    this.fromGame = !!(params && params.fromGame)
-    this.level = (params && params.level) || 1
+  show(params = {}) {
+    this.fromGame = !!params.fromGame
+    this.level = params.level || 1
+    this.fromScene = params.fromScene === 'level' ? 'level' : 'main'
   }
-
   hide() {}
-
-  onTouchStart(x, y) {}
-
+  onTouchStart() {}
   onTouchEnd(x, y) {
-    const centerX = DESIGN_W / 2
-
-    // Music toggle
-    if (x >= centerX - 85 && x <= centerX + 85 && y >= 300 && y <= 400) {
-      const enabled = this.audio.toggleMusic()
-      if (enabled) this.audio.playBGM()
-    }
-
-    // Sound toggle
-    if (x >= centerX - 85 && x <= centerX + 85 && y >= 430 && y <= 530) {
-      this.audio.toggleSound()
-      this.audio.playSound('box')
-    }
-
-    // Back button
-    if (x >= centerX - 73 && x <= centerX + 73 && y >= 600 && y <= 682) {
+    if (contains(BUTTONS.music, x, y)) {
+      if (this.audio.toggleMusic()) this.audio.playBGM()
+    } else if (contains(BUTTONS.sound, x, y)) {
+      this.audio.toggleSound(); this.audio.playSound('box')
+    } else if (contains(BUTTONS.back, x, y)) {
       this.audio.playSound('hit')
+      // CSettingScene::OnRestart pops settings; it does not replay the level.
       if (this.fromGame) {
-        this.onNavigate('game', { level: this.level })
-      } else {
-        this.onNavigate('main')
-      }
+        this.audio.stopBGM()
+        this.onNavigate('game', { level: this.level, resume: true })
+      } else this.onNavigate(this.fromScene, { resume: true })
+    } else if (contains(BUTTONS.menu, x, y)) {
+      this.audio.playSound('hit')
+      this.onNavigate('level', { resume: this.fromScene === 'level' && !this.fromGame })
     }
   }
-
-  update(dt) {}
-
+  update() {}
   render(ctx) {
-    // Background
-    ctx.fillStyle = '#f5f5dc'
-    ctx.fillRect(0, 0, DESIGN_W, DESIGN_H)
-
-    // Top bar
-    this.rm.drawFrame0(ctx, 'blue_background', 0, 0, DESIGN_W, 100)
-
-    // Title
-    ctx.fillStyle = '#ffffff'
-    ctx.font = 'bold 36px Arial'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText('Settings', DESIGN_W / 2, 50)
-
-    const centerX = DESIGN_W / 2
-
-    // Music toggle
-    if (this.audio.musicEnabled) {
-      this.rm.drawFrame0(ctx, 'music_open', centerX - 85, 300, 170, 80)
-    } else {
-      this.rm.drawFrame0(ctx, 'music_close', centerX - 85, 300, 170, 80)
-    }
-    // Sound toggle
-    if (this.audio.soundEnabled) {
-      this.rm.drawFrame1(ctx, 'sound_open', centerX - 85, 430, 170, 80)
-    } else {
-      this.rm.drawFrame1(ctx, 'sound_close', centerX - 85, 430, 170, 80)
-    }
-    // Back button
-    this.rm.drawFrame1(ctx, 'restart_normal', centerX - 77, 600, 154, 66)
+    this.rm.theme = themeForLevel(this.fromGame ? this.level : 1).id
+    this.rm.drawImage(ctx, this.fromGame ? 'game_bg' : 'main_bg', 0, 0, DESIGN_W, DESIGN_H)
+    this.rm.drawPanel(ctx, 10, 130, 620, 600)
+    drawControl(this.rm, ctx, BUTTONS.back)
+    drawControl(this.rm, ctx, BUTTONS.menu)
+    drawControl(this.rm, ctx, BUTTONS.music, this.audio.musicEnabled ? 'music_open' : 'music_close')
+    drawControl(this.rm, ctx, BUTTONS.sound, this.audio.soundEnabled ? 'sound_open' : 'sound_close')
+    // Desktop process-exit and contact text omitted; WeChat owns app exit.
   }
 }
-
 module.exports = { SettingScene }

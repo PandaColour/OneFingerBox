@@ -22,7 +22,7 @@ class MainScene {
   onTouchEnd(x, y) {
     // Start button area
     const btnX = DESIGN_W / 2 - 121
-    const btnY = 550
+    const btnY = 510
     const btnW = 243
     const btnH = 133
 
@@ -33,7 +33,7 @@ class MainScene {
     }
 
     // Settings button (top-right area)
-    if (x >= DESIGN_W - 120 && x <= DESIGN_W - 20 && y >= 30 && y <= 130) {
+    if (x >= DESIGN_W - 100 && x <= DESIGN_W && y >= 780 && y <= 880) {
       this.audio.playSound('hit')
       this.onNavigate('setting')
       return
@@ -43,6 +43,7 @@ class MainScene {
   update(dt) {}
 
   render(ctx) {
+    this.rm.theme = 'normal'
     // Background
     const bg = this.rm.images.main_bg
     if (bg && bg.width) {
@@ -52,17 +53,14 @@ class MainScene {
       ctx.fillRect(0, 0, DESIGN_W, DESIGN_H)
     }
 
-    // Blue background bar at top
-    this.rm.drawFrame0(ctx, 'blue_background', 0, 0, DESIGN_W, 188)
-
     // Logo
-    this.rm.drawFrame0(ctx, 'main_logo', (DESIGN_W - 427) / 2, 20, 427, 225)
+    this.rm.drawFrame0(ctx, 'main_logo', (DESIGN_W - 427) / 2, 100, 427, 225)
 
     // Start button
-    this.rm.drawFrame0(ctx, 'main_startnormal', DESIGN_W / 2 - 121, 550, 243, 133)
+    this.rm.drawFrame0(ctx, 'main_startnormal', DESIGN_W / 2 - 121, 510, 243, 133)
 
     // Settings button
-    this.rm.drawFrame1(ctx, 'setting_normal', DESIGN_W - 120, 30, 100, 100)
+    this.rm.drawFrame1(ctx, 'setting_normal', DESIGN_W - 100, 780, 100, 100)
   }
 }
 
