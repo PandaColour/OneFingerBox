@@ -11,6 +11,7 @@ function normalizeData(raw = {}) {
   }
   const unlockedLevel = integer(raw.unlockedLevel, 1, 1, 10000)
   return {
+    controlMode: raw.controlMode === 'gamepad' ? 'gamepad' : 'finger',
     currentLevel: integer(raw.currentLevel, 1, 1, unlockedLevel),
     unlockedLevel, blood: integer(raw.blood, 3, 1, 3),
     boxProp: integer(raw.boxProp, 0, 0, 999), levelStars,

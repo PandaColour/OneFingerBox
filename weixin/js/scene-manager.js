@@ -4,6 +4,7 @@ const { LevelScene } = require('./level-scene')
 const { GameScene } = require('./game-scene')
 const { SettingScene } = require('./setting-scene')
 const { THEMES, themeForLevel } = require('./themes')
+const { MODE_SWITCH, inRect, inCircle, layoutControls, joystickDirection, drawVirtualControls } = require('./virtual-controls')
 
 class SceneManager {
   constructor(canvas, ctx, rm, audio, storage) {
@@ -16,6 +17,7 @@ class SceneManager {
     this.scenes = {}
     this.currentScene = null
     this.currentSceneName = ''
+    this.touches = new Map()
 
     this.resize()
 
@@ -31,6 +33,7 @@ class SceneManager {
 
   showScene(name, params) {
     if (!this.scenes[name]) return
+    this.cancelInput()
     const pausing = name === 'setting' && params && params.fromGame && this.currentSceneName === 'game'
     if (this.currentScene && !pausing) {
       this.currentScene.hide()
@@ -40,6 +43,7 @@ class SceneManager {
     if (this.currentScene) {
       this.currentScene.show(params || {})
     }
+    this.resize()
   }
 
   update(dt) {
@@ -70,29 +74,88 @@ class SceneManager {
     this.currentScene.render(ctx)
 
     ctx.restore()
+
+    if (this.controlLayout) {
+      const game = this.scenes.game
+      const enabled = this.currentSceneName === 'game' && game.state === 'playing' && game.controlMode === 'gamepad'
+      ctx.save(); ctx.scale(this.dpr, this.dpr)
+      drawVirtualControls(ctx, this.controlLayout, theme, enabled, game.manualDirection,
+        [...this.touches.values()].some(t => t.kind === 'strike'))
+      ctx.restore()
+    }
   }
 
-  // Convert screen touch to design coordinates and forward to scene
-  handleTouch(type, screenX, screenY) {
-    if (!this.currentScene) return
-    if (type === 'cancel') {
-      if (this.currentScene.onTouchCancel) this.currentScene.onTouchCancel()
-      return
-    }
+  cancelInput() {
+    this.touches.clear()
+    if (this.currentScene?.onTouchCancel) this.currentScene.onTouchCancel()
+  }
 
+  touchRegion(screenX, screenY) {
+    const scene = this.currentScene
+    const x = (screenX - this.offsetX) / this.scale, y = (screenY - this.offsetY) / this.scale
+    if (this.currentSceneName === 'game' && scene.state === 'playing') {
+      if (inRect(MODE_SWITCH, x, y)) return 'switch'
+      if (inRect({ x: 270, y: 0, w: 100, h: 100 }, x, y)) return 'pause'
+      if (this.controlLayout) {
+        if (inCircle(this.controlLayout.joystick, screenX, screenY)) return scene.controlMode === 'gamepad' ? 'joystick' : 'ignore'
+        if (inCircle(this.controlLayout.strike, screenX, screenY)) return scene.controlMode === 'gamepad' ? 'strike' : 'ignore'
+      }
+      if (scene.controlMode === 'gamepad') return 'ignore'
+      return x >= 0 && x <= 640 && y >= 100 && y <= 960 ? 'board' : 'ignore'
+    }
+    return x >= 0 && x <= 640 && y >= 0 && y <= 960 ? 'scene' : 'ignore'
+  }
+
+  // Ownership is chosen at touch-start and kept even when a finger leaves the canvas.
+  handleTouch(type, screenX, screenY, identifier) {
+    if (!this.currentScene) return
+    if (type === 'cancel' && identifier === undefined) { this.cancelInput(); return }
+    const id = identifier === undefined ? 0 : identifier
+    const scene = this.currentScene
     const designX = (screenX - this.offsetX) / this.scale
     const designY = (screenY - this.offsetY) / this.scale
-
-    if (designX < 0 || designX > 640 || designY < 0 || designY > 960) return
-
     if (type === 'start') {
-      this.currentScene.onTouchStart(designX, designY)
-    } else {
-      this.currentScene.onTouchEnd(designX, designY)
+      if (this.touches.has(id)) return
+      const kind = this.touchRegion(screenX, screenY)
+      if (kind === 'ignore' || [...this.touches.values()].some(t => t.kind === kind)) return
+      const touch = { kind, scene, state: scene.state, mode: scene.controlMode }
+      this.touches.set(id, touch)
+      if (kind === 'joystick') scene.setManualDirection(joystickDirection(this.controlLayout.joystick, screenX, screenY))
+      else if (kind === 'strike') scene.manualStrike()
+      else scene.onTouchStart(designX, designY)
+      return
     }
+    const touch = this.touches.get(id)
+    if (!touch) return
+    if (touch.scene !== scene || touch.state !== scene.state || touch.mode !== scene.controlMode) {
+      this.touches.delete(id); return
+    }
+    if (type === 'move') {
+      if (touch.kind === 'joystick') {
+        // The circle gates acquisition only; a captured thumb can roam outside it.
+        scene.setManualDirection(joystickDirection(this.controlLayout.joystick, screenX, screenY))
+      }
+      else if (touch.kind === 'strike' && !inCircle(this.controlLayout.strike, screenX, screenY)) {
+        scene.pendingStrike = false; this.touches.delete(id)
+      }
+      return
+    }
+    if (type !== 'end' && type !== 'cancel') return
+    this.touches.delete(id)
+    if (touch.kind === 'joystick') {
+      if (type === 'end') scene.releaseManual()
+      else scene.setManualDirection(null)
+      return
+    }
+    if (touch.kind === 'strike') { if (type === 'cancel') scene.pendingStrike = false; return }
+    if (type === 'cancel' || this.touchRegion(screenX, screenY) !== touch.kind) return
+    const mode = scene.controlMode
+    scene.onTouchEnd(designX, designY)
+    if (scene.controlMode !== mode) this.cancelInput()
   }
 
   resize() {
+    this.cancelInput()
     const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
     this.screenW = info.windowWidth
     this.screenH = info.windowHeight
@@ -105,9 +168,17 @@ class SceneManager {
       const capsule = wx.getMenuButtonBoundingClientRect && wx.getMenuButtonBoundingClientRect()
       if (capsule && capsule.bottom > 0) top = Math.max(top, capsule.bottom + 8)
     } catch (_) {}
-    this.scale = Math.min(this.screenW / 640, Math.max(1, bottom - top) / 960)
-    this.offsetX = (this.screenW - 640 * this.scale) / 2
-    this.offsetY = top + (bottom - top - 960 * this.scale) / 2
+    if (this.currentSceneName === 'game' || (this.currentSceneName === 'setting' && this.currentScene.fromGame)) {
+      this.controlLayout = layoutControls(this.screenW, top, bottom)
+      this.scale = this.controlLayout.scale
+      this.offsetX = this.controlLayout.offsetX
+      this.offsetY = this.controlLayout.offsetY
+    } else {
+      this.controlLayout = null
+      this.scale = Math.min(this.screenW / 640, Math.max(1, bottom - top) / 960)
+      this.offsetX = (this.screenW - 640 * this.scale) / 2
+      this.offsetY = top + (bottom - top - 960 * this.scale) / 2
+    }
   }
 
   suspend() {

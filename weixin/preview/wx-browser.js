@@ -3,6 +3,7 @@ const listeners = {}
 const emit = (name, data) => (listeners[name] || []).forEach(fn => fn(data))
 const on = name => callback => { (listeners[name] ||= []).push(callback) }
 const audioElements = new Set()
+const activeTouches = new Map()
 let screenCanvas
 window.wx = {
   createCanvas() {
@@ -10,16 +11,34 @@ window.wx = {
     if (screenCanvas) return canvas // Match WeChat: subsequent canvases are offscreen.
     screenCanvas = canvas; document.body.append(canvas)
     const touch = event => ({ identifier: event.pointerId, clientX: event.clientX, clientY: event.clientY })
-    canvas.onpointerdown = event => { canvas.setPointerCapture(event.pointerId); emit('touchStart', { touches: [touch(event)] }) }
-    canvas.onpointerup = event => emit('touchEnd', { changedTouches: [touch(event)] })
-    canvas.onpointercancel = event => emit('touchCancel', { changedTouches: [touch(event)] })
+    const payload = changedTouches => ({ touches: [...activeTouches.values()], changedTouches })
+    canvas.onpointerdown = event => {
+      canvas.setPointerCapture(event.pointerId)
+      const changed = touch(event); activeTouches.set(event.pointerId, changed)
+      emit('touchStart', payload([changed]))
+    }
+    canvas.onpointermove = event => {
+      if (!activeTouches.has(event.pointerId)) return
+      const changed = touch(event); activeTouches.set(event.pointerId, changed)
+      emit('touchMove', payload([changed]))
+    }
+    canvas.onpointerup = event => {
+      if (!activeTouches.has(event.pointerId)) return
+      const changed = touch(event); activeTouches.delete(event.pointerId)
+      emit('touchEnd', payload([changed]))
+    }
+    canvas.onpointercancel = event => {
+      if (!activeTouches.has(event.pointerId)) return
+      const changed = touch(event); activeTouches.delete(event.pointerId)
+      emit('touchCancel', payload([changed]))
+    }
     return canvas
   },
   createImage: () => new Image(),
   getWindowInfo: () => ({ windowWidth: innerWidth, windowHeight: innerHeight, pixelRatio: devicePixelRatio, safeArea: { top: 0, bottom: innerHeight } }),
   getStorageSync: key => localStorage.getItem('ofb-preview:' + key),
   setStorageSync: (key, value) => localStorage.setItem('ofb-preview:' + key, value),
-  onTouchStart: on('touchStart'), onTouchEnd: on('touchEnd'), onTouchCancel: on('touchCancel'),
+  onTouchStart: on('touchStart'), onTouchMove: on('touchMove'), onTouchEnd: on('touchEnd'), onTouchCancel: on('touchCancel'),
   onHide: on('hide'), onShow: on('show'), onWindowResize: on('resize'),
   showShareMenu() {}, onShareAppMessage() {}, showToast: options => console.warn(options.title),
   createInnerAudioContext() {

@@ -1,5 +1,6 @@
 // Main menu scene
 const { DESIGN_W, DESIGN_H } = require('./config')
+const { drawGameTitle } = require('./branding')
 
 class MainScene {
   constructor(rm, audio, onNavigate) {
@@ -53,8 +54,10 @@ class MainScene {
       ctx.fillRect(0, 0, DESIGN_W, DESIGN_H)
     }
 
-    // Logo
-    this.rm.drawFrame0(ctx, 'main_logo', (DESIGN_W - 427) / 2, 100, 427, 225)
+    // Public title replaces the old English atlas logo; use actual game actors.
+    drawGameTitle(ctx, DESIGN_W / 2, 205)
+    this.rm.drawFrame0(ctx, 'hero_down', 244, 270, 129, 118)
+    this.rm.drawFrame0(ctx, 'box', 365, 293, 80, 95)
 
     // Start button
     this.rm.drawFrame0(ctx, 'main_startnormal', DESIGN_W / 2 - 121, 510, 243, 133)

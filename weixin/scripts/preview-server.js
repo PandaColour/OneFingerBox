@@ -26,5 +26,5 @@ const server = http.createServer((req, res) => {
   } catch (_) { res.writeHead(404); res.end('Not found') }
 })
 server.listen(Number(process.env.OFB_PREVIEW_PORT || 8765), '127.0.0.1', () => {
-  console.log('OneFingerBox 本地预览：http://127.0.0.1:' + server.address().port)
+  console.log('冒险仓库 本地预览：http://127.0.0.1:' + server.address().port)
 })

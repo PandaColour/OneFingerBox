@@ -2,6 +2,7 @@ const { ResourceManager } = require('./resource-manager')
 const { AudioManager } = require('./audio-manager')
 const { SceneManager } = require('./scene-manager')
 const storage = require('./storage')
+const { GAME_NAME, SHARE_TITLE } = require('./branding')
 
 function startGame() {
   const canvas = wx.createCanvas()
@@ -11,7 +12,17 @@ function startGame() {
   audio.init()
   const scenes = new SceneManager(canvas, ctx, rm, audio, storage)
   let ready = false, loading = false, failed = false, hidden = false
-  let progress = 0, lastTime = Date.now(), activeTouch = null
+  let progress = 0, lastTime = Date.now()
+  const activeTouches = new Set()
+
+  const touchId = touch => touch.identifier === undefined ? 0 : touch.identifier
+  const changedOrActiveTouches = event => event.changedTouches === undefined ? (event.touches || []) : event.changedTouches
+
+  function cancelAllTouches() {
+    if (!activeTouches.size) return
+    activeTouches.clear()
+    scenes.handleTouch('cancel')
+  }
 
   function drawLoading() {
     ctx.save()
@@ -19,6 +30,7 @@ function startGame() {
     ctx.scale(scenes.dpr, scenes.dpr)
     const x = scenes.screenW / 2, y = scenes.screenH / 2
     ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = 'bold 26px sans-serif'
+    ctx.fillText(GAME_NAME, x, y - 60)
     ctx.font = failed ? '52px sans-serif' : '26px sans-serif'
     ctx.fillText(failed ? '↻' : progress + '%', x, y)
     ctx.fillStyle = '#90c34a'; ctx.fillRect(x - 100, y + 25, 200 * progress / 100, 6)
@@ -51,30 +63,54 @@ function startGame() {
     requestAnimationFrame(frame)
   }
   wx.onTouchStart(event => {
-    if (hidden || activeTouch !== null || !event.touches.length) return
-    const touch = event.touches[0]
-    activeTouch = touch.identifier === undefined ? 0 : touch.identifier
-    if (ready) scenes.handleTouch('start', touch.clientX, touch.clientY)
+    if (hidden) return
+    for (const touch of changedOrActiveTouches(event)) {
+      const identifier = touchId(touch)
+      if (activeTouches.has(identifier)) continue
+      activeTouches.add(identifier)
+      if (ready) scenes.handleTouch('start', touch.clientX, touch.clientY, identifier)
+    }
+  })
+  if (wx.onTouchMove) wx.onTouchMove(event => {
+    if (hidden || !ready) return
+    for (const touch of changedOrActiveTouches(event)) {
+      const identifier = touchId(touch)
+      if (activeTouches.has(identifier)) scenes.handleTouch('move', touch.clientX, touch.clientY, identifier)
+    }
   })
   wx.onTouchEnd(event => {
-    if (activeTouch === null || hidden) return
-    const touch = event.changedTouches.find(t => (t.identifier === undefined ? 0 : t.identifier) === activeTouch)
-    if (!touch) return
-    activeTouch = null
-    if (failed) { load(); return }
-    if (ready) scenes.handleTouch('end', touch.clientX, touch.clientY)
+    if (hidden) return
+    for (const touch of event.changedTouches || []) {
+      const identifier = touchId(touch)
+      if (!activeTouches.delete(identifier)) continue
+      if (failed) { load(); continue }
+      if (ready) scenes.handleTouch('end', touch.clientX, touch.clientY, identifier)
+    }
   })
-  if (wx.onTouchCancel) wx.onTouchCancel(() => { activeTouch = null; scenes.handleTouch('cancel') })
+  if (wx.onTouchCancel) wx.onTouchCancel(event => {
+    const changedTouches = event && event.changedTouches
+    if (!changedTouches || !changedTouches.length) {
+      activeTouches.clear()
+      scenes.handleTouch('cancel')
+      return
+    }
+    if (hidden) return
+    for (const touch of changedTouches) {
+      const identifier = touchId(touch)
+      if (!activeTouches.delete(identifier)) continue
+      if (ready) scenes.handleTouch('cancel', touch.clientX, touch.clientY, identifier)
+    }
+  })
   if (wx.onHide) wx.onHide(() => {
-    hidden = true; activeTouch = null; scenes.suspend(); audio.suspend()
+    hidden = true; cancelAllTouches(); scenes.suspend(); audio.suspend()
   })
   if (wx.onShow) wx.onShow(() => {
     hidden = false; lastTime = Date.now(); audio.resume(); scenes.resize()
     if (!ready) drawLoading()
   })
-  if (wx.onWindowResize) wx.onWindowResize(() => { scenes.resize(); if (!ready) drawLoading() })
+  if (wx.onWindowResize) wx.onWindowResize(() => { cancelAllTouches(); scenes.resize(); if (!ready) drawLoading() })
   if (wx.showShareMenu) wx.showShareMenu({ menus: ['shareAppMessage'] })
-  if (wx.onShareAppMessage) wx.onShareAppMessage(() => ({ title: '一指推箱：用箱子击退怪物！' }))
+  if (wx.onShareAppMessage) wx.onShareAppMessage(() => ({ title: SHARE_TITLE }))
   load()
   requestAnimationFrame(frame)
   return { canvas, scenes, audio, get ready() { return ready } }

@@ -11,6 +11,8 @@ const { generateEndlessLevel } = require('./endless-level')
 const { themeForLevel } = require('./themes')
 const { RESULT_CONTROLS, contains, drawControl } = require('./ui-controls')
 const { getDrawList, drawWorld } = require('./world-renderer')
+const { MODE_SWITCH, inRect, drawModeSwitch } = require('./virtual-controls')
+const { moveManual, canReachAnchor, CLEARANCE } = require('./manual-movement')
 
 const GRID_ORIGIN_X = (DESIGN_W - GRID_COLS * TILE_W) / 2
 const GRID_ORIGIN_Y = 126
@@ -42,6 +44,7 @@ const HERO_FRAMES = {
   left:  ['hero_standby',        'hero_pushhorizontal'],
   right: ['hero_standbyright',   'hero_pushright'],
 }
+const DIRECTIONS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }
 
 class GameScene {
   constructor(rm, audio, storage, onNavigate) {
@@ -62,12 +65,20 @@ class GameScene {
   }
 
   hide() {
+    this.clearControlInput()
     this.clearTimers()
   }
 
   initLevel() {
     this.clearTimers()
     this.state = 'playing'
+    this.controlMode = this.data.controlMode === 'gamepad' ? 'gamepad' : 'finger'
+    this.manualDirection = null
+    this.manualSettling = false
+    this.manualSettleTarget = null
+    this.pendingStrike = false
+    this.pendingTap = null
+    this.switchSettling = false
     this.theme = themeForLevel(this.levelNum)
     this.score = 0
     this.blood = this.levelNum === 1 ? HERO_INIT_BLOOD : this.data.blood || HERO_INIT_BLOOD
@@ -80,6 +91,7 @@ class GameScene {
     this.elapsed = 0
     this._waitingForTutorialEnd = false
     this._tutorialAdvancePending = false
+    this.pendingTutorialBoxes = []
     this.heroFacing = 'left'
 
     // Walking animation
@@ -229,13 +241,19 @@ class GameScene {
   }
 
   addTutorialBoxes() {
-    const positions = [[2,5],[4,3],[7,3]]
-    for (const [c, r] of positions) {
-      if (this.grid[r][c] !== 0) continue
-      this.grid[r][c] = BARRIER.BOX
+    this.pendingTutorialBoxes = [[2,5],[4,3],[7,3]]
+    this.flushTutorialBoxes()
+  }
+
+  flushTutorialBoxes() {
+    this.pendingTutorialBoxes = this.pendingTutorialBoxes.filter(([c, r]) => {
+      if (this.grid[r][c] !== 0) return false
       const pos = this.gridToScreen(c, r)
+      if (Math.abs(pos.x - this.hero.animX) < TILE_W * CLEARANCE && Math.abs(pos.y - this.hero.animY) < TILE_H * CLEARANCE) return true
+      this.grid[r][c] = BARRIER.BOX
       this.addWorldEntity('barriers', { col: c, row: r, type: BARRIER.BOX, animX: pos.x, animY: pos.y, blink: true, blinkTimer: 0 })
-    }
+      return false
+    })
   }
 
   onTutorialWin() {
@@ -365,7 +383,143 @@ class GameScene {
 
   // ---- Touch ----
   onTouchStart(x, y) {}
-  onTouchCancel() {}
+  onTouchCancel() { this.clearControlInput() }
+
+  clearControlInput() {
+    this.manualDirection = null
+    this.manualSettling = false
+    this.manualSettleTarget = null
+    this.pendingStrike = false
+    this.pendingTap = null
+    this.heroPath = []
+    if (!this.heroAnim) this.heroMoving = false
+  }
+
+  setControlMode(mode) {
+    if (this.state !== 'playing' || !['finger', 'gamepad'].includes(mode) || mode === this.controlMode) return
+    this.clearControlInput()
+    // Cancel a finger tween at its physical position, never at its destination.
+    this.heroAnim = null
+    this.heroMoving = false
+    this.switchSettling = false
+    this.syncHeroCell()
+    this.controlMode = mode
+    this.data.controlMode = mode
+    this.storage.saveGameData(this.data)
+  }
+
+  tutorialBusy() {
+    return this.gameMode === GAME_MODE.TUTORIAL &&
+      (this.anims.length > 0 || this._tutorialAdvancePending || this._waitingForTutorialEnd)
+  }
+
+  setManualDirection(direction) {
+    this.manualSettling = false
+    this.manualSettleTarget = null
+    if (direction === null) {
+      this.manualDirection = null
+      if (this.controlMode === 'gamepad') this.heroMoving = false
+      return
+    }
+    if (this.state !== 'playing' || this.controlMode !== 'gamepad' || !DIRECTIONS[direction]) return
+    this.manualDirection = direction
+    this.setFacing(...DIRECTIONS[direction])
+  }
+
+  releaseManual() {
+    if (this.state !== 'playing' || this.controlMode !== 'gamepad') return
+    this.setManualDirection(null)
+    this.manualSettling = true
+  }
+
+  stepManualSettle(dt) {
+    const position = { x: (this.hero.animX - GRID_ORIGIN_X) / TILE_W, y: (this.hero.animY - GRID_ORIGIN_Y) / TILE_H }
+    const obstacles = this.barriers.map(b => ({ x: (b.animX - GRID_ORIGIN_X) / TILE_W, y: (b.animY - GRID_ORIGIN_Y) / TILE_H }))
+    let target = this.manualSettleTarget
+    if (!target || this.isBlocked(target.col, target.row) || !canReachAnchor(position, { x: target.col, y: target.row }, obstacles)) {
+      target = this.getNearbyHeroAnchors()[0]
+      this.manualSettleTarget = target || null
+    }
+    // A moving box can temporarily cover every nearby center. Retry when clear.
+    if (!target) { this.heroMoving = false; return }
+    const dx = target.col - position.x, dy = target.row - position.y
+    const distance = Math.abs(dx) + Math.abs(dy)
+    const step = dt / (300 / 1.1) * (this.speedLevel > 0 ? 2 : 1)
+    const t = distance < 1e-8 ? 1 : Math.min(1, step / distance)
+    this.hero.animX = GRID_ORIGIN_X + (position.x + dx * t) * TILE_W
+    this.hero.animY = GRID_ORIGIN_Y + (position.y + dy * t) * TILE_H
+    this.syncHeroCell()
+    this.heroMoving = t < 1
+    if (t === 1) {
+      // Store the exact anchor, avoiding accumulated floating-point drift.
+      const anchor = this.gridToScreen(target.col, target.row)
+      this.hero.animX = anchor.x; this.hero.animY = anchor.y
+      this.manualSettling = false
+      this.manualSettleTarget = null
+      this.finishTutorialTarget(target.col, target.row)
+    }
+  }
+
+  syncHeroCell() {
+    const cell = this.screenToGrid(this.hero.animX + TILE_W / 2, this.hero.animY + TILE_H / 2)
+    this.hero.col = cell.col; this.hero.row = cell.row
+  }
+
+  stepManual(dt) {
+    if (this.controlMode !== 'gamepad' || this.state !== 'playing' || this.tutorialBusy()) return
+    if (this.manualSettling) { this.stepManualSettle(dt); return }
+    const dir = DIRECTIONS[this.manualDirection]
+    if (!dir) { this.heroMoving = false; return }
+    const position = { x: (this.hero.animX - GRID_ORIGIN_X) / TILE_W, y: (this.hero.animY - GRID_ORIGIN_Y) / TILE_H }
+    const obstacles = this.barriers.map(b => ({ x: (b.animX - GRID_ORIGIN_X) / TILE_W, y: (b.animY - GRID_ORIGIN_Y) / TILE_H }))
+    const distance = dt / (300 / 1.1) * (this.speedLevel > 0 ? 2 : 1)
+    const next = moveManual(position, dir, distance, obstacles)
+    this.heroMoving = Math.abs(next.x - position.x) + Math.abs(next.y - position.y) > 1e-8
+    this.hero.animX = GRID_ORIGIN_X + next.x * TILE_W
+    this.hero.animY = GRID_ORIGIN_Y + next.y * TILE_H
+    this.syncHeroCell()
+    // Accept a comfortable off-center arrival in manual tutorials. Stop only at
+    // a crossed target along the current motion; never snap sideways to a center.
+    const target = this.gameMode === GAME_MODE.TUTORIAL && TUT_TARGETS[this.tutorialState]
+    if (target && !this.getBarrierAt(target.col, target.row)) {
+      const axis = dir[0] ? 'x' : 'y', cross = dir[0] ? 'y' : 'x'
+      const goal = { x: target.col, y: target.row }
+      if (Math.abs(next[cross] - goal[cross]) <= 0.4 &&
+          (goal[axis] - position[axis]) * (goal[axis] - next[axis]) <= 1e-8) {
+        this.hero[axis === 'x' ? 'animX' : 'animY'] = (axis === 'x' ? GRID_ORIGIN_X + goal.x * TILE_W : GRID_ORIGIN_Y + goal.y * TILE_H)
+        this.syncHeroCell()
+        this.finishTutorialTarget(target.col, target.row)
+        this.heroMoving = false
+      }
+    }
+  }
+
+  manualStrike() {
+    if (this.state !== 'playing' || this.controlMode !== 'gamepad' || this.tutorialBusy()) return false
+    this.syncHeroCell()
+    const [dx, dy] = DIRECTIONS[this.heroFacing]
+    const col = this.hero.col + dx, row = this.hero.row + dy
+    const box = this.getBarrierAt(col, row)
+    if (!box || box.type !== BARRIER.BOX) return false
+    const along = dx ? (box.animX - this.hero.animX) * dx / TILE_W : (box.animY - this.hero.animY) * dy / TILE_H
+    const across = dx ? Math.abs(box.animY - this.hero.animY) / TILE_H : Math.abs(box.animX - this.hero.animX) / TILE_W
+    if (along <= 0 || along > 1.3 || across > 0.45) return false
+    const pushed = this.pushBox(box)
+    if (pushed) this.finishTutorialTarget(col, row)
+    return pushed
+  }
+
+  finishTutorialTarget(col, row) {
+    if (this.gameMode !== GAME_MODE.TUTORIAL || this._tutorialAdvancePending) return
+    const target = TUT_TARGETS[this.tutorialState]
+    if (!target || target.col !== col || target.row !== row) return
+    this.hideHand()
+    this.manualDirection = null
+    this.pendingStrike = false
+    this.heroPath = []
+    if (!this.heroAnim) this.heroMoving = false
+    this._tutorialAdvancePending = true
+  }
 
   onTouchEnd(x, y) {
     if (this.state !== 'playing') {
@@ -375,10 +529,19 @@ class GameScene {
 
     // Pause button
     if (x >= 270 && x <= 370 && y >= 0 && y <= 100) {
+      this.clearControlInput()
       this.audio.playSound('box')
       this.onNavigate('setting', { fromGame: true, level: this.levelNum })
       return
     }
+
+    if (inRect(MODE_SWITCH, x, y)) {
+      this.setControlMode(this.controlMode === 'gamepad' ? 'finger' : 'gamepad')
+      this.audio.playSound('box')
+      return
+    }
+    if (this.controlMode === 'gamepad') return
+    if (this.switchSettling && this.heroAnim) { this.pendingTap = { x, y }; return }
 
     // The raised cap belongs to the foreground sprite, not the tile behind it.
     if (this.gameMode === GAME_MODE.NORMAL) {
@@ -396,10 +559,10 @@ class GameScene {
       const target = TUT_TARGETS[this.tutorialState]
       if (!target) return
       if (col !== target.col || row !== target.row) return
-      // Correct tap - process game logic then advance tutorial
+      // Movement advances only on arrival; a mode switch may cancel the route.
+      const isBox = this.getBarrierAt(col, row)?.type === BARRIER.BOX
       if (this.processTap(col, row)) {
-        this.hideHand()
-        this._tutorialAdvancePending = true
+        if (isBox) this.finishTutorialTarget(col, row)
       }
       return
     }
@@ -418,15 +581,31 @@ class GameScene {
   }
 
   // ---- Hero movement ----
+  getNearbyHeroAnchors() {
+    const physical = { x: (this.hero.animX - GRID_ORIGIN_X) / TILE_W, y: (this.hero.animY - GRID_ORIGIN_Y) / TILE_H }
+    const nearby = []
+    for (let row = Math.round(physical.y) - 1; row <= Math.round(physical.y) + 1; row++) {
+      for (let col = Math.round(physical.x) - 1; col <= Math.round(physical.x) + 1; col++) {
+        if (!this.isBlocked(col, row)) nearby.push({ col, row })
+      }
+    }
+    nearby.sort((a, b) => Math.hypot(a.col - physical.x, a.row - physical.y) - Math.hypot(b.col - physical.x, b.row - physical.y))
+    const physicalObstacles = this.barriers.map(b => ({ x: (b.animX - GRID_ORIGIN_X) / TILE_W, y: (b.animY - GRID_ORIGIN_Y) / TILE_H }))
+    return nearby.filter(candidate => canReachAnchor(physical, { x: candidate.col, y: candidate.row }, physicalObstacles))
+  }
+
   moveHeroTo(targetCol, targetRow) {
     const obstacles = this.getObstacles()
-    const start = this.screenToGrid(this.hero.animX + TILE_W / 2, this.hero.animY + TILE_H / 2)
-    const path = AStar.findPath(start.col, start.row, targetCol, targetRow, obstacles)
-    if (!path) return false
+    let start, path
+    for (const candidate of this.getNearbyHeroAnchors()) {
+      const route = AStar.findPath(candidate.col, candidate.row, targetCol, targetRow, obstacles)
+      if (route) { start = candidate; path = route; break }
+    }
+    if (!start) return false
     const anchor = this.gridToScreen(start.col, start.row)
     if (Math.abs(anchor.x - this.hero.animX) + Math.abs(anchor.y - this.hero.animY) > 0.01) path.unshift(start)
     if (!path.length) return false
-    this.hero.col = start.col; this.hero.row = start.row
+    this.syncHeroCell()
     this.heroPath = path
     this.heroMoving = true
     this.moveHeroStep()
@@ -459,8 +638,10 @@ class GameScene {
         this.hero.col = next.col
         this.hero.row = next.row
         this.heroAnim = null
+        this.switchSettling = false
         this.checkPropCollect()
         if (!this.stopHeroCheck) this.checkHeroMonsterCollision()
+        this.finishTutorialTarget(next.col, next.row)
         if (this.heroPath.length > 0 && this.state === 'playing') {
           this.moveHeroStep()
         } else {
@@ -476,6 +657,12 @@ class GameScene {
     const dirCol = box.col - heroCell.col
     const dirRow = box.row - heroCell.row
     if (Math.abs(dirCol) + Math.abs(dirRow) !== 1) return false
+    if (this.gameMode === GAME_MODE.TUTORIAL) {
+      const target = TUT_TARGETS[this.tutorialState]
+      // Teaching shots are upward; a side shot can leave the final monster alive
+      // while the tutorial waits forever for a box that can no longer reach it.
+      if (!target || target.col !== box.col || target.row !== box.row || dirRow !== -1) return false
+    }
 
     const pushPath = []
     let cc = box.col + dirCol
@@ -546,6 +733,11 @@ class GameScene {
   checkPropCollect() {
     for (let i = this.props.length - 1; i >= 0; i--) {
       const prop = this.props[i]
+      // Free directional walking must not consume a later tutorial's prop early.
+      if (this.gameMode === GAME_MODE.TUTORIAL) {
+        const target = TUT_TARGETS[this.tutorialState]
+        if (!target || target.col !== prop.col || target.row !== prop.row) continue
+      }
       if (this.overlaps(prop, this.hero)) {
         this.collectProp(prop)
         this.props.splice(i, 1)
@@ -631,6 +823,7 @@ class GameScene {
 
   emptyCells() {
     const occupied = this.getObstacles()
+    if (this.manualSettleTarget) occupied.add(this.manualSettleTarget.col + ',' + this.manualSettleTarget.row)
     for (const p of [...this.monsters, ...this.props, ...this.heroPath, this.hero]) occupied.add(p.col + ',' + p.row)
     if (this.heroAnim) {
       const p = this.screenToGrid(this.heroAnim.toX + TILE_W / 2, this.heroAnim.toY + TILE_H / 2)
@@ -638,6 +831,8 @@ class GameScene {
     }
     const result = []
     for (let row = 2; row < GRID_ROWS - 1; row++) for (let col = 1; col < GRID_COLS - 1; col++) {
+      const pos = this.gridToScreen(col, row)
+      if (Math.abs(pos.x - this.hero.animX) < TILE_W * CLEARANCE && Math.abs(pos.y - this.hero.animY) < TILE_H * CLEARANCE) continue
       if (!this.isBlocked(col, row) && !occupied.has(col + ',' + row)) result.push({ col, row })
     }
     return result
@@ -763,7 +958,13 @@ class GameScene {
 
   // ---- Update ----
   update(dt) {
-    if (this.state !== 'playing') return
+    if (this.state !== 'playing') { this.clearControlInput(); return }
+    // Bound manual simulation intervals, including pickups and moving obstacles.
+    // Keep finger tween timing unchanged.
+    if (this.controlMode === 'gamepad' && dt > 10) {
+      for (let remaining = dt; remaining > 1e-8; remaining -= 10) this.update(Math.min(10, remaining))
+      return
+    }
     this.elapsed += dt
     if (this.invincibleTime > 0) {
       this.invincibleTime = Math.max(0, this.invincibleTime - dt)
@@ -788,6 +989,7 @@ class GameScene {
       this.hero.animY = this.heroAnim.fromY + (this.heroAnim.toY - this.heroAnim.fromY) * t
       if (t >= 1 && this.heroAnim.onDone) this.heroAnim.onDone()
     }
+    this.stepManual(dt)
 
     // Barrier animations
     for (let i = this.anims.length - 1; i >= 0; i--) {
@@ -830,6 +1032,14 @@ class GameScene {
       this.onTutorialWin()
     }
 
+    if (!this.heroAnim && this.state === 'playing') {
+      if (this.pendingTap) {
+        const tap = this.pendingTap; this.pendingTap = null
+        this.onTouchEnd(tap.x, tap.y)
+      }
+      if (this.pendingStrike) { this.pendingStrike = false; this.manualStrike() }
+    }
+
     // Monster movement (per-monster action-chaining, matching C++ MoveTo→CallFunc→MonsterMove)
     for (const m of this.monsters) {
       if (m.static) continue
@@ -863,6 +1073,7 @@ class GameScene {
 
     // CCountryLayer collects props on physical contact, not just at step end.
     this.checkPropCollect()
+    if (this.pendingTutorialBoxes.length) this.flushTutorialBoxes()
     // Retry automatically when space opens; also consumes pending cherries in older saves.
     if (this.gameMode === GAME_MODE.NORMAL && this.boxProp > 0) this.addBoxAtRandom()
     // Spawn monsters (timer-based) + per-frame collision check
@@ -978,6 +1189,7 @@ class GameScene {
     ctx.strokeText(String(this.score), 560, 68); ctx.fillText(String(this.score), 560, 68)
     for (let i = 0; i < this.blood; i++) this.rm.drawFrame0(ctx, 'blood', 2 + i * 60, 54, 55, 46)
     this.rm.drawFrame0(ctx, 'pause_normal', 270, 0, 100, 100)
+    drawModeSwitch(ctx, this.controlMode)
   }
 
   drawResult(ctx) {

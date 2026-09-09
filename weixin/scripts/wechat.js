@@ -3,6 +3,7 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
 const { root, runtimeFiles, checkPackage } = require('./check-package')
+const { GAME_NAME } = require('../js/branding')
 
 const action = process.argv[2] || 'doctor'
 const cli = process.env.WECHAT_DEVTOOLS_CLI || (process.platform === 'darwin' ? '/Applications/wechatwebdevtools.app/Contents/MacOS/cli' : '')
@@ -23,7 +24,7 @@ try {
     if (fs.existsSync(cli || '/nonexistent')) run(['islogin'])
   } else if (action === 'export') {
     fs.mkdirSync(release, { recursive: true })
-    const stage = fs.mkdtempSync(path.join(release, 'OneFingerBox-'))
+    const stage = fs.mkdtempSync(path.join(release, GAME_NAME + '-'))
     const manifest = []
     for (const file of runtimeFiles()) {
       const target = path.join(stage, file)
@@ -50,6 +51,6 @@ try {
     const requestedVersion = process.argv[3] || version
     if (!/^\d+\.\d+\.\d+$/.test(requestedVersion)) throw Error('版本号须为 x.y.z')
     fs.mkdirSync(release, { recursive: true })
-    run(['upload', '--project', root, '--version', requestedVersion, '--desc', 'OneFingerBox：原版关卡、动态遮挡、教程与微信适配', '--info-output', path.join(release, 'upload-info.json')])
+    run(['upload', '--project', root, '--version', requestedVersion, '--desc', GAME_NAME + '：推箱击退怪物、四主题闯关与无尽挑战', '--info-output', path.join(release, 'upload-info.json')])
   } else throw Error('用法：npm run wechat -- doctor|open|login|preview|upload [版本号]|export')
 } catch (error) { console.error(error.message); process.exitCode = 1 }
