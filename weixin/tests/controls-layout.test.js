@@ -85,14 +85,17 @@ test('grey controls cannot move hero; active joystick supports drag, dead zone a
   assert.equal(s.hero.animX, center.x); assert.equal(s.hero.animY, center.y); assert.equal(s.heroMoving, false)
 })
 
-test('hidden dead zone is slightly larger than the thumb circle and includes its boundary', () => {
+test('hidden dead zone radius is halved to 27.5 percent and includes its boundary', () => {
   const { sm, s } = fixture(); toggle(sm)
-  const j = sm.controlLayout.joystick, radius = j.r * 0.55
-  for (const [dx, dy] of [[0,0],[j.r*0.5,0],[radius,0],[-radius,0],[0,radius],[0,-radius],[radius*0.7,radius*0.7]]) {
+  const j = sm.controlLayout.joystick, radius = j.r * 0.275
+  for (const [dx, dy] of [[0,0],[j.r*0.25,0],[radius,0],[-radius,0],[0,radius],[0,-radius],[radius*0.7,radius*0.7]]) {
     assert.equal(joystickDirection(j, j.x + dx, j.y + dy), null)
     sm.handleTouch('start', j.x + dx, j.y + dy, 1); tick(s, 500)
     assert.equal(s.heroMoving, false); assert.deepEqual([s.hero.col, s.hero.row], [2,5])
     sm.handleTouch('end', j.x + dx, j.y + dy, 1)
+  }
+  for (const [dx, dy, direction] of [[radius+1,0,'right'],[-radius-1,0,'left'],[0,radius+1,'down'],[0,-radius-1,'up']]) {
+    assert.equal(joystickDirection(j, j.x + dx, j.y + dy), direction)
   }
   sm.handleTouch('start', j.x + radius * 0.8, j.y, 2)
   sm.handleTouch('move', j.x + radius + 1, j.y, 2)
@@ -110,7 +113,7 @@ test('joystick retains original thumb artwork without any extra dead-zone circle
   for (const [enabled, direction] of [[false,null],[true,null],[true,'left'],[true,'right'],[true,'up'],[true,'down']]) {
     arcs.length = 0
     drawVirtualControls(sm.ctx, sm.controlLayout, s.theme, enabled, direction, false)
-    assert.equal(arcs.some(([x,y,r]) => x === j.x && y === j.y && (r === j.r * 0.4 || r === j.r * 0.55)), false)
+    assert.equal(arcs.some(([x,y,r]) => x === j.x && y === j.y && (r === j.r * 0.4 || r === j.r * 0.55 || r === j.r * 0.275)), false)
     assert.ok(arcs.some(([, , r]) => r === j.r * 0.47), 'keep the original thumb circle size')
   }
 })

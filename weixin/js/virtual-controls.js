@@ -1,7 +1,7 @@
 // Window-space controls are independent of the 640x960 world and its Z ordering.
 const MODE_SWITCH = { x: 378, y: 6, w: 120, h: 88 }
-// Hidden neutral zone extends slightly beyond the thumb artwork (0.47 * radius).
-const JOYSTICK_DEAD_ZONE_RATIO = 0.55
+// Hidden neutral zone: half the previous 0.55 radius; thumb artwork is unchanged.
+const JOYSTICK_DEAD_ZONE_RATIO = 0.275
 const inRect = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
 const inCircle = (c, x, y) => Math.hypot(x - c.x, y - c.y) <= c.r
 
