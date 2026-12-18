@@ -1,28 +1,215 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>冒险仓库 · 微信小游戏预览</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#14291e;color:#ecf5dd;font:16px system-ui;display:flex;justify-content:center;gap:48px;padding:32px}main{max-width:370px;padding-top:40px}h1{font-size:38px;letter-spacing:-1px;margin-bottom:12px}p{line-height:1.7;color:#c2d1bd}button,select{background:#d8ed9a;color:#183423;border:0;border-radius:8px;padding:12px 16px;font:inherit;cursor:pointer;margin:0 8px 12px 0}button.secondary{background:#345440;color:#eef8de}iframe{width:390px;height:844px;border:6px solid #486246;border-radius:24px;background:#204f36;box-shadow:0 25px 60px #09150f}pre{white-space:pre-wrap;font:13px/1.6 ui-monospace;color:#cfe7ab}small{color:#91aa8e}@media(max-width:820px){body{flex-direction:column;padding:12px;align-items:center;gap:16px}main{padding:0;max-width:390px}h1{font-size:26px}iframe{max-width:100%;border-radius:12px}}
+  :root {
+    color-scheme: dark;
+    --ink: #fffaed;
+    --muted: #b7cbd9;
+    --gold: #ffdc79;
+    --line: #c6e7ff2b;
+    --game-h: min(calc(100vh - 40px), calc((100vw - 526px) * 1.88), 1120px);
+    font: 16px/1.65 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  @supports (height: 100dvh) {
+    :root { --game-h: min(calc(100dvh - 40px), calc((100vw - 526px) * 1.88), 1120px) }
+  }
+  * { box-sizing: border-box }
+  body { margin: 0; color: var(--ink); background: #10213a; isolation: isolate }
+  body::before, body::after {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+  }
+  body::before {
+    background: url("/assets/valley.jpg") center 50% / cover;
+    filter: blur(16px); transform: scale(1.1);
+  }
+  body::after {
+    background: radial-gradient(ellipse at 50% 43%, #304c6550, #10223be0 65%, #0b152aef),
+                linear-gradient(180deg, #0c23499e, #101931d9);
+  }
+  main {
+    max-width: 1390px; margin: auto; padding: 20px 28px; min-height: 100vh; min-height: 100dvh;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center; gap: clamp(26px, 4.6vw, 80px);
+  }
+  header, aside { width: min(100%, 254px) }
+  header { justify-self: end }
+  .edition { color: #a1e0d9; display: flex; align-items: center; gap: 9px; font-size: 13px; letter-spacing: .12em }
+  .edition::before { content: ""; width: 8px; height: 8px; transform: rotate(45deg); background: var(--gold) }
+  h1, h2, p, dl, dd { margin: 0 }
+  h1 {
+    color: #ffe39a; font-size: clamp(36px, 4.1vw, 53px); font-weight: 900; letter-spacing: .035em;
+    line-height: 1.25; margin: 15px 0; text-shadow: 0 3px #83402c, 0 6px 10px #0b102b70;
+  }
+  p, dd { color: var(--muted) }
+  dl { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 30px }
+  dt { margin-top: 18px; font-weight: 700 }
+  dd { font-size: 14px; line-height: 1.75; margin-top: 3px }
+  #phone {
+    display: block; border: 0; width: calc(var(--game-h) * .525); height: var(--game-h);
+    border-radius: 26px; background: #123350; outline: 2px solid #def9ff75;
+    box-shadow: 0 0 0 7px #091632b3, 0 25px 68px #04091b99;
+  }
+  a, button, input, label { cursor: pointer; -webkit-tap-highlight-color: transparent }
+  button, a { color: inherit; text-decoration: none; font: inherit }
+  button { border: 0; background: none; padding: 0 }
+  :focus-visible { outline: 3px solid var(--gold); outline-offset: 3px }
+  button:disabled, fieldset:disabled { opacity: .58; cursor: wait }
+  h2 { font-size: 20px }
+  aside p, #status { font-size: 13px; line-height: 1.7; margin-top: 6px }
+  fieldset { min-width: 0; margin: 18px 0 0; border: 0; padding: 0 }
+  .mode {
+    display: flex; gap: 3px; padding: 4px; font-size: 14px; border-radius: 13px;
+    background: #09152e94; box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .mode label { flex: 1; text-align: center; position: relative }
+  .mode input { position: absolute; opacity: 0; width: 1px; height: 1px }
+  .mode span { display: block; color: var(--muted); padding: 6px 0; border-radius: 9px }
+  .mode input:focus-visible + span { outline: 3px solid #a7ffec }
+  .mode input:checked + span { color: #382332; background: var(--gold); font-weight: 700 }
+  .trials { margin: 12px 0 18px }
+  .trials button {
+    display: flex; align-items: center; width: 100%; min-height: 48px;
+    border-bottom: 1px solid var(--line); text-align: left; font-size: 15px;
+  }
+  .trials b { width: 52px; color: #a1e0d9; font: 600 14px/1.5 ui-monospace, monospace }
+  .trials button::after { content: "›"; margin-left: auto; padding-right: 6px; font-size: 22px; color: var(--muted) }
+  .trials button[aria-current], .trials button[aria-current] b, button:hover:not(:disabled), a:hover { color: var(--gold) }
+  .actions { display: flex; justify-content: space-between; gap: 18px; font-size: 14px }
+  .actions button { min-height: 38px }
+  #status { display: block; min-height: 44px; color: #b7e4df }
+  .mobile { display: none }
+  @media (max-width: 930px) {
+    :root { --game-h: min(calc(100vh - 82px), calc((100vw - 24px) * 1.9), 1010px) }
+    @supports (height: 100dvh) {
+      :root { --game-h: min(calc(100dvh - 82px), calc((100vw - 24px) * 1.9), 1010px) }
+    }
+    main { display: flex; flex-direction: column; padding: 0 10px 20px; gap: 0 }
+    header, aside { width: min(100%, max(308px, var(--game-h) * .525)) }
+    header { display: flex; align-items: center; justify-content: space-between; height: 60px; padding: 0 5px }
+    h1 { font-size: 23px; margin: 0 }
+    .mobile { display: inline; font-size: 14px; color: #c8e8e7 }
+    .edition, header p, dl { display: none }
+    aside { margin-top: 30px; padding: 0 6px }
+    #phone { border-radius: 16px }
+    .trials { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px }
+    .trials b { width: 38px }
+    .trials button { font-size: 14px }
+  }
 </style>
-<main><small>微信小游戏 · 本地预览</small><h1>冒险仓库</h1><p>操控角色推动木箱击退怪物，收集道具，在普通、花园、冰雪和地狱场景中闯关，完成关卡后继续挑战无尽模式。</p>
-<p>保留像素风格、原尺寸与前后遮挡。四主题按钮用于静态外观对比；点「重新载入」可正常游玩。</p>
-<select id="device" aria-label="预览设备"><option value="390,844">手机 · 390 × 844</option><option value="375,667">小屏 · 375 × 667</option><option value="430,932">大屏 · 430 × 932</option><option value="640,960">原始比例 · 640 × 960</option></select>
-<div><button id="smoke">运行教程验收</button><button id="depth" class="secondary">检查前后遮挡</button><button id="reload" class="secondary">重新载入</button></div>
-<div><button id="theme-normal">正常模式</button><button id="theme-garden">花园模式</button><button id="theme-ice">冰雪模式</button><button id="theme-hell">地狱模式</button><button id="theme-pause" class="secondary">主题暂停页</button><button id="theme-result" class="secondary">主题结算页</button><button id="theme-alpha" class="secondary">检查透明与原图</button><button id="levels" class="secondary">查看选关页</button></div>
-<div><button id="dense-garden" class="secondary">花园第4关</button><button id="dense-ice" class="secondary">冰雪第6关</button><button id="dense-hell" class="secondary">地狱第8关</button><button id="theme-lose" class="secondary">失败结算</button></div>
-<pre id="status">准备中…</pre><small>此页面为本地开发预览；微信 API 由浏览器适配层模拟。微信真机预览和正式审核在开发者工具中完成。</small>
-</main><iframe id="phone" src="/preview/game.html" title="冒险仓库 游戏画面"></iframe>
+</head>
+<body>
+<main>
+  <header>
+    <div class="edition">微信小游戏 · 本地预览</div>
+    <h1>冒险仓库</h1>
+    <p>和小猫信使一起，用木箱击退怪物，闯过四片秘境的 120 关。</p>
+    <dl>
+      <dt>点按</dt>
+      <dd>点地面走位，点身旁的木箱推出。</dd>
+      <dt>滑动</dt>
+      <dd>按住木箱，朝目标方向滑动。小猫会走到箱子后面，一把推出。</dd>
+      <dt>双手操作</dt>
+      <dd>拖动左侧摇杆移动，用右侧按钮推箱。</dd>
+    </dl>
+    <a class="mobile" href="#trials">关卡测试 ↓</a>
+  </header>
+  <iframe id="phone" title="冒险仓库游戏画面" src="/preview/game.html"></iframe>
+  <aside id="trials" aria-label="预览测试">
+    <h2>关卡测试</h2>
+    <p>以下试玩使用临时存档，重新载入即可回到原进度。</p>
+    <fieldset id="options" disabled aria-label="试玩方式与关卡">
+      <div class="mode">
+        <label><input type="radio" name="mode" value="play" checked><span>立即试玩</span></label>
+        <label><input type="radio" name="mode" value="preview"><span>查看布局</span></label>
+      </div>
+      <div class="trials">
+        <button data-level="4"><b>04</b>樱花双层</button>
+        <button data-level="5"><b>05</b>冰狼登场</button>
+        <button data-level="7"><b>07</b>熔火追逐</button>
+        <button data-level="16"><b>16</b>三层试炼</button>
+        <button data-level="120"><b>120</b>最终挑战</button>
+      </div>
+    </fieldset>
+    <div class="actions">
+      <button id="smoke" disabled>检查教学流程</button>
+      <button id="reload">重新载入 ↻</button>
+    </div>
+    <output id="status" aria-live="polite">正在加载游戏…</output>
+  </aside>
+</main>
 <script>
-const phone=document.querySelector('#phone'),status=document.querySelector('#status');
-document.querySelector('#device').onchange=e=>{const [w,h]=e.target.value.split(',');phone.style.width=w+'px';phone.style.height=h+'px'};
-document.querySelector('#reload').onclick=()=>phone.contentWindow.location.reload();
-let themeLevel=2;
-for(const [id,level] of [['garden',4],['ice',6],['hell',8]]) document.querySelector('#dense-'+id).onclick=()=>{themeLevel=level;status.textContent=JSON.stringify(phone.contentWindow.showDenseThemeFixture(level),null,2)};
-for(const [id,level] of [['normal',2],['garden',3],['ice',5],['hell',7]]) document.querySelector('#theme-'+id).onclick=()=>{themeLevel=level;status.textContent=JSON.stringify(phone.contentWindow.showThemeFixture(level),null,2)};
-for(const [id,screen] of [['pause','setting'],['result','result'],['lose','lose']]) document.querySelector('#theme-'+id).onclick=()=>{status.textContent=JSON.stringify(phone.contentWindow.showThemeFixture(themeLevel,screen),null,2)};
-document.querySelector('#theme-alpha').onclick=()=>{status.textContent=JSON.stringify(phone.contentWindow.checkThemeAlpha(),null,2)};
-document.querySelector('#levels').onclick=()=>{phone.contentWindow.ofb.scenes.showScene('level');phone.contentWindow.ofb.scenes.render()};
-document.querySelector('#smoke').onclick=async()=>{status.textContent='正在验收教程、暂停恢复、下一关…';try{const result=await phone.contentWindow.runSmoke();status.textContent=JSON.stringify(result,null,2)}catch(e){status.textContent='FAIL: '+e.message}};
-document.querySelector('#depth').onclick=()=>{phone.contentWindow.showDepthFixture();status.textContent='遮挡检查：角色每 4 秒在树后、树前交替；右侧箱子也在前后移动。实际使用游戏的排序器和渲染器。'};
-phone.onload=()=>{status.textContent='已载入。点击蓝色开始按钮进入游戏。'};
-</script></html>
+  const phone = document.getElementById('phone')
+  const options = document.getElementById('options')
+  const smoke = document.getElementById('smoke')
+  const message = document.getElementById('status')
+  const stages = Array.from(options.querySelectorAll('[data-level]'))
+  function lock(locked) { options.disabled = smoke.disabled = locked }
+  function select(button) {
+    for (const item of stages) item.removeAttribute('aria-current')
+    if (button) button.setAttribute('aria-current', 'true')
+  }
+  function focusGame() {
+    if (matchMedia('(max-width: 930px)').matches) window.scrollTo(0, 0)
+    phone.focus({ preventScroll: true })
+  }
+  function demo(button) {
+    try {
+      const level = Number(button.dataset.level)
+      const play = options.querySelector(':checked').value === 'play'
+      const game = phone.contentWindow
+      const entry = play ? game.playDemo(level) : game.showDenseThemeFixture(level)
+      select(button)
+      message.textContent = '第 ' + level + ' 关 · ' + entry.floors + ' 层 · ' + (play ? '临时试玩' : '静态布局')
+      focusGame()
+    } catch (error) { message.textContent = error.message }
+  }
+  for (const button of stages) button.onclick = () => demo(button)
+  options.onchange = () => {
+    const current = options.querySelector('[aria-current]')
+    if (current) demo(current)
+  }
+  smoke.onclick = async () => {
+    lock(true)
+    select()
+    focusGame()
+    message.textContent = '正在检查教学、暂停和下一关…'
+    try {
+      const result = await phone.contentWindow.runSmoke()
+      message.textContent = '检查通过 · 教学 ' + result.score + ' 分，已暂停在第 2 关。'
+    } catch (error) { message.textContent = '检查失败，' + error.message }
+    finally { lock(false) }
+  }
+  document.getElementById('reload').onclick = () => {
+    lock(true)
+    select()
+    message.textContent = '正在重新载入…'
+    if (phone.hasAttribute('srcdoc')) phone.srcdoc = phone.srcdoc
+    else phone.src = '/preview/game.html'
+    focusGame()
+  }
+  let waiting
+  function ready() {
+    clearTimeout(waiting)
+    try {
+      const game = phone.contentWindow
+      if (game.ofb?.ready && game.playDemo) {
+        lock(false)
+        message.textContent = '正常游戏 · 进度保存在本机'
+        return
+      }
+      if (game.previewErrors?.length) {
+        message.textContent = '游戏加载失败，请重新载入。'
+        return
+      }
+      waiting = setTimeout(ready, 100)
+    } catch (error) { message.textContent = '请通过本地预览服务打开此页。' }
+  }
+  phone.onload = ready
+  ready()
+</script>
+</body>
+</html>

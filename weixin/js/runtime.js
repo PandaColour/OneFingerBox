@@ -26,14 +26,14 @@ function startGame() {
 
   function drawLoading() {
     ctx.save()
-    ctx.fillStyle = '#204f36'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = '#123350'; ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.scale(scenes.dpr, scenes.dpr)
     const x = scenes.screenW / 2, y = scenes.screenH / 2
     ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = 'bold 26px sans-serif'
     ctx.fillText(GAME_NAME, x, y - 60)
     ctx.font = failed ? '52px sans-serif' : '26px sans-serif'
     ctx.fillText(failed ? '↻' : progress + '%', x, y)
-    ctx.fillStyle = '#90c34a'; ctx.fillRect(x - 100, y + 25, 200 * progress / 100, 6)
+    ctx.fillStyle = '#ffbf39'; ctx.fillRect(x - 100, y + 25, 200 * progress / 100, 6)
     ctx.restore()
   }
 

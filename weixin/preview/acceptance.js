@@ -1,126 +1,114 @@
-// Browser acceptance fixtures are excluded from WeChat uploads.
-let depthTimer
-window.showDenseThemeFixture = level => {
-  clearInterval(depthTimer)
-  ofb.scenes.showScene('game', { level })
-  const s = ofb.scenes.currentScene
-  s.state = 'theme-preview'; s.handVisible = false
-  s.heroPath = []; s.anims = []
-  ofb.scenes.render()
-  return { theme: s.theme.id, level, barriers: s.barriers.length, monsters: s.monsters.length, screen: 'authored-level' }
-}
-window.showThemeFixture = (level, screen = 'game') => {
-  clearInterval(depthTimer)
-  ofb.scenes.showScene('game', { level })
-  const s = ofb.scenes.currentScene
-  s.state = 'theme-preview'; s.handVisible = false
-  // Same geometry for side-by-side art acceptance; never changes save data.
-  s.barriers = []; s.monsters = []; s.props = []; s.heroPath = []; s.anims = []
-  for (const [col, row, type] of [[1,3,1],[3,3,2],[5,3,3],[6,5,5],[2,7,4]]) {
-    const p = s.gridToScreen(col, row); s.barriers.push({ col, row, type, animX: p.x, animY: p.y })
-  }
-  for (const [col, row, type] of [[1,6,6],[3,6,7],[5,6,8]]) {
-    const p = s.gridToScreen(col, row); s.monsters.push({ col, row, type, animX: p.x, animY: p.y })
-  }
-  for (const [col, row, type] of [[1,8,1],[3,8,2],[5,8,3],[7,8,4]]) s.props.push({ col, row, type })
-  if (screen === 'setting') ofb.scenes.showScene('setting', { fromGame: true, level })
-  if (screen === 'result') { s.state = 'win'; s.propGetCount = 3; s.score = 2000 }
-  if (screen === 'lose') { s.state = 'lose'; s.blood = 0; s.score = 100 }
-  ofb.scenes.render()
-  return { theme: s.theme.id, level, screen }
-}
+// Browser-only test hooks. Loading this file leaves the normal game untouched.
+;(function () {
+  let running
 
-window.checkThemeAlpha = () => {
-  const rm = ofb.scenes.scenes.game.rm, report = []
-  for (const theme of ['garden', 'ice', 'hell']) for (const sheet of ['sheet0', 'sheet1']) {
-    const img = rm.images[theme + '_' + sheet], ref = document.createElement('canvas')
-    ref.width = img.width; ref.height = img.height
-    ref.getContext('2d').drawImage(rm.images[sheet], 0, 0)
-    const a = ref.getContext('2d').getImageData(0, 0, ref.width, ref.height).data
-    const b = img.getContext('2d').getImageData(0, 0, img.width, img.height).data
-    const changed = sheet === 'sheet0' ? [[831,0,80,95]] : [[341,316,80,96],[422,316,129,125],[552,316,41,100]]
-    let unchangedPixelMismatches = 0, magentaPixels = 0, obstaclePixels = 0
-    for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
-      const i = (y * img.width + x) * 4
-      const obstacle = changed.some(([left,top,w,h]) => x >= left && x < left+w && y >= top && y < top+h)
-      if (!obstacle) {
-        if (a[i] !== b[i] || a[i+1] !== b[i+1] || a[i+2] !== b[i+2] || a[i+3] !== b[i+3]) unchangedPixelMismatches++
-      } else if (b[i+3]) {
-        obstaclePixels++
-        if (b[i] > 120 && b[i+2] > 100 && b[i] - b[i+1] > 60 && b[i+2] - b[i+1] > 60) magentaPixels++
-      }
+  function sandbox(level) {
+    if (!window.ofb?.ready) throw Error('游戏资源还在加载')
+    if (!Number.isInteger(level) || level < 1) throw Error('关卡编号无效')
+    const { scenes, audio } = window.ofb
+    const { main, game } = scenes.scenes
+    const { normalizeData } = game.storage
+    // Both scenes must see the same temporary save, including after returning
+    // home or winning a demo. A frame reload recreates the real storage objects.
+    let saved = normalizeData({ version: 2, unlockedLevel: level })
+    game.storage = main.storage = {
+      normalizeData,
+      loadGameData: () => normalizeData(saved),
+      saveGameData(data) { saved = normalizeData(data); return true },
     }
-    report.push({ theme, sheet, unchangedPixelMismatches, magentaPixels, obstaclePixels })
+    audio.saveSettings = () => {}
+    return scenes
   }
-  window.themeAlphaReport = report
-  return report
-}
-const waitFor = async (condition, name) => {
-  const deadline = performance.now() + 10000
-  while (!condition()) {
-    if (performance.now() > deadline) throw Error('超时：' + name)
-    await new Promise(resolve => setTimeout(resolve, 40))
-  }
-}
-// Synthetic test input does not have a browser pointer capture; use dispatched events.
-function clickGame(x, y) {
-  const { scenes } = window.ofb
-  const t = { identifier: 99, clientX: scenes.offsetX + x * scenes.scale, clientY: scenes.offsetY + y * scenes.scale }
-  emit('touchStart', { touches: [t] }); emit('touchEnd', { changedTouches: [t] })
-}
-window.runSmoke = async () => {
-  clearInterval(depthTimer)
-  await waitFor(() => ofb.ready, '资源加载')
-  ofb.scenes.showScene('main')
-  clickGame(320, 610)
-  if (ofb.scenes.currentSceneName !== 'level') throw Error('开始按钮')
-  if (ofb.scenes.currentScene.page !== 1) clickGame(60, 160)
-  clickGame(90, 280)
-  const scene = ofb.scenes.scenes.game
-  for (const [col, row] of [[2,8],[2,7],[2,3],[2,2],[2,4],[3,5]]) {
-    const before = scene.tutorialState, p = scene.gridToScreen(col, row)
-    clickGame(p.x + 38, p.y + 35)
-    await waitFor(() => scene.tutorialState !== before && !scene.heroMoving && !scene.anims.length, '教程 ' + before)
-  }
-  if (scene.boxProp !== 0 || !scene.getBarrierAt(4, 3)) throw Error('樱桃自动补箱')
-  const board = scene.grid, score = scene.score
-  clickGame(320, 50)
-  if (ofb.scenes.currentSceneName !== 'setting') throw Error('暂停')
-  clickGame(320, 240)
-  if (scene.grid !== board || scene.score !== score) throw Error('暂停丢失进度')
-  for (const [col, row] of [[4,4],[4,3]]) {
-    const before = scene.tutorialState, p = scene.gridToScreen(col, row)
-    clickGame(p.x + 38, p.y + 35)
-    await waitFor(() => scene.tutorialState !== before && !scene.heroMoving && !scene.anims.length, '教程最后两步')
-  }
-  await waitFor(() => scene.state === 'win', '通关')
-  if (scene.monsters.length !== 0) throw Error('通关仍有怪物')
-  const finalScore = scene.score
-  clickGame(520, 710)
-  if (scene.levelNum !== 2 || scene.state !== 'playing') throw Error('下一关')
-  const report = { result: 'PASS', tutorial: 'win', score: finalScore, pause: 'preserved', nextLevel: 2, canvas: [ofb.canvas.width, ofb.canvas.height] }
-  clickGame(320, 50)
-  window.acceptanceReport = report
-  return report
-}
 
-window.showDepthFixture = () => {
-  clearInterval(depthTimer)
-  ofb.scenes.showScene('game', { level: 1 })
-  const s = ofb.scenes.currentScene
-  s.state = 'depth-preview'; s.handVisible = false; s.monsters = []; s.props = []; s.barriers = []
-  s.heroPath = []; s.anims = []
-  const add = (col, row, type) => { const p = s.gridToScreen(col, row); const b = { col, row, type, animX: p.x, animY: p.y }; s.barriers.push(b); return b }
-  add(3, 4, 5); add(6, 4, 5); const b = add(6, 3, 1)
-  s.hero.col = 3; s.hero.row = 3; s.updateHeroAnim()
-  const start = performance.now()
-  ofb.scenes.render()
-  depthTimer = setInterval(() => {
-    const t = (performance.now() - start) / 1000
-    const row = 4 + Math.sin(t * Math.PI / 4) * 1.1
-    s.hero.animY = s.gridToScreen(3, row).y
-    b.animY = s.gridToScreen(6, 8 - row).y
-    window.depthReport = s.getDrawList().map(x => ({ kind: x.kind, type: x.entity.type, z: Math.round(x.z) }))
-    ofb.scenes.render()
-  }, 30)
-}
+  function openStage(level, screen) {
+    if (running) throw Error('正在检查教程，请稍候')
+    const scenes = sandbox(level)
+    scenes.showScene('game', { level })
+    const game = scenes.scenes.game
+    if (screen === 'setting') {
+      scenes.showScene('setting', { fromGame: true, level })
+    } else if (screen === 'result') {
+      game.state = 'win'
+      game.kills = game.monsterQueue.length
+      game.monsterSpawnIndex = game.kills
+      game.monsters = []
+    } else if (screen === 'lose') {
+      game.state = 'lose'
+      game.blood = 0
+    } else if (screen !== 'play') {
+      game.state = 'theme-preview'
+      game.handVisible = false
+    }
+    scenes.render()
+    return {
+      theme: game.theme.id, level, screen, floors: game.floorCount,
+      barriers: game.barriers.length, monsters: game.monsters.length,
+    }
+  }
+
+  window.playDemo = level => openStage(level, 'play')
+  window.showDenseThemeFixture = level => openStage(level, 'authored-level')
+  window.showThemeFixture = (level, screen = 'game') => openStage(level, screen)
+
+  async function waitFor(condition, name) {
+    const deadline = performance.now() + 15000
+    while (!condition()) {
+      if (performance.now() > deadline) throw Error(name + '超时')
+      await new Promise(resolve => setTimeout(resolve, 30))
+    }
+  }
+
+  // Feed the same WeChat adapter events used by real pointer input.
+  function tap(x, y) {
+    const { scenes } = window.ofb
+    const t = { identifier: 99, clientX: scenes.offsetX + x * scenes.scale, clientY: scenes.offsetY + y * scenes.scale }
+    emit('touchStart', { touches: [t], changedTouches: [t] })
+    emit('touchEnd', { touches: [], changedTouches: [t] })
+  }
+
+  async function smoke() {
+    await waitFor(() => window.ofb?.ready, '资源加载')
+    const scenes = sandbox(1)
+    const game = scenes.scenes.game
+    scenes.showScene('main')
+    tap(320, 736)
+    if (scenes.currentScene !== game || game.levelNum !== 1) throw Error('首页未能进入教学关')
+
+    async function follow(col, row) {
+      await waitFor(() => game.handVisible && game.handCol === col && game.handRow === row &&
+        !game.heroMoving && !game.anims.length, '等待教学提示')
+      const before = game.tutorialState
+      const cell = game.gridToScreen(col, row)
+      tap(cell.x + 38, cell.y + 35)
+      await waitFor(() => game.tutorialState !== before && !game.heroMoving && !game.anims.length, '教学步骤 ' + before)
+    }
+    for (const [col, row] of [[2,8], [2,7], [2,3], [2,2], [2,4], [3,5]]) await follow(col, row)
+    if (game.boxProp || !game.getBarrierAt(4, 3)) throw Error('樱桃没有自动补箱')
+    const board = game.grid, score = game.score
+    tap(585, 51)
+    if (scenes.currentSceneName !== 'setting') throw Error('暂停失败')
+    tap(320, 271)
+    if (scenes.currentScene !== game || game.grid !== board || game.score !== score) throw Error('暂停恢复后进度不符')
+    await follow(4, 4)
+    await follow(4, 3)
+    await waitFor(() => game.state === 'win', '教学结算')
+    if (game.monsters.length || game.storage.loadGameData().unlockedLevel !== 2) throw Error('教学关未完成')
+    const finalScore = game.score
+    tap(409, 706)
+    if (game.levelNum !== 2 || game.state !== 'playing') throw Error('未进入下一关')
+    // Leave the board paused so the tester can inspect or continue it.
+    tap(585, 51)
+    const { width, height } = window.ofb.canvas
+    const report = { result: 'PASS', tutorial: 'win', score: finalScore, pause: 'preserved', nextLevel: 2, canvas: [width, height] }
+    window.acceptanceReport = report
+    return report
+  }
+
+  window.runSmoke = () => {
+    if (!running) {
+      window.acceptanceReport = null
+      running = smoke().finally(() => { running = null })
+    }
+    return running
+  }
+})()

@@ -35,14 +35,18 @@ class AudioManager {
     }
   }
 
-  playBGM() {
+  playBGM(volume = 0.4) {
     if (!this.musicEnabled) return
-    if (this.bgm) { if (!this.suspended) this.bgm.play(); return }
+    if (this.bgm) {
+      this.bgm.volume = volume
+      if (!this.suspended) this.bgm.play()
+      return
+    }
     this.stopBGM()
     this.bgm = wx.createInnerAudioContext()
     this.bgm.src = AUDIO_FILES.backmusic
     this.bgm.loop = true
-    this.bgm.volume = 0.5
+    this.bgm.volume = volume
     this.bgm.onError(() => {})
     if (!this.suspended) { try { this.bgm.play() } catch(e) {} }
   }

@@ -5,13 +5,23 @@ const path = require('node:path')
 const { MainScene } = require('../js/main-scene')
 
 test('main menu displays 冒险仓库 and never draws the old English logo', () => {
-  const texts = [], frames = []
-  const ctx = new Proxy({ fillText: text => texts.push(text) }, { get: (o, k) => k in o ? o[k] : () => {} })
-  const scene = new MainScene({ images: {}, drawFrame0: (ctx, name) => frames.push(name), drawFrame1() {} }, {}, () => {})
+  const texts = [],
+    images = []
+  const ctx = new Proxy(
+    { drawImage: (img) => images.push(img), fillText: (text) => texts.push(text) },
+    { get: (o, k) => (k in o ? o[k] : () => {}) }
+  )
+  const art = { actors: {}, landscape: {}, courier: {} }
+  const scene = new MainScene({ images: art }, {}, () => {})
   scene.render(ctx)
-  assert.ok(texts.includes('冒险仓库'))
-  assert.equal(frames.includes('main_logo'), false)
-  assert.ok(frames.includes('main_startnormal'), 'keep icon-only start button')
+  assert.ok(
+    texts
+      .filter((t) => '冒险仓库'.includes(t))
+      .join('')
+      .includes('冒险仓库')
+  )
+  assert.ok(images.includes(art.courier) && images.includes(art.landscape) && images.includes(art.actors))
+  assert.ok(texts.includes('开始冒险'))
 })
 
 test('project and preview pages consistently use the public game name', () => {

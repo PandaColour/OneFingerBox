@@ -1,157 +1,163 @@
-// Scene manager - handles scene transitions
 const { MainScene } = require('./main-scene')
-const { LevelScene } = require('./level-scene')
 const { GameScene } = require('./game-scene')
 const { SettingScene } = require('./setting-scene')
-const { THEMES, themeForLevel } = require('./themes')
-const { MODE_SWITCH, inRect, inCircle, layoutControls, joystickDirection, drawVirtualControls } = require('./virtual-controls')
+const { contains, PAUSE } = require('./ui-controls')
+const { inCircle, layoutControls, joystickDirection, drawVirtualControls } = require('./virtual-controls')
+const { BARRIER, GAME_MODE } = require('./config')
+const { backdrop, atmosphere } = require('./scenery')
 
 class SceneManager {
   constructor(canvas, ctx, rm, audio, storage) {
     this.canvas = canvas
     this.ctx = ctx
     this.rm = rm
-    this.audio = audio
-    this.storage = storage
-
-    this.scenes = {}
-    this.currentScene = null
-    this.currentSceneName = ''
     this.touches = new Map()
-
+    this.currentSceneName = ''
     this.resize()
-
-    // Create scenes
-    const onNavigate = (scene, params) => this.showScene(scene, params)
+    const navigate = (scene, params) => this.showScene(scene, params)
     this.scenes = {
-      main: new MainScene(rm, audio, onNavigate),
-      level: new LevelScene(rm, audio, storage, onNavigate),
-      game: new GameScene(rm, audio, storage, onNavigate),
-      setting: new SettingScene(rm, audio, onNavigate),
+      main: new MainScene(rm, audio, navigate, storage),
+      game: new GameScene(rm, audio, storage, navigate),
+      setting: new SettingScene(rm, audio, navigate),
     }
   }
 
-  showScene(name, params) {
+  showScene(name, params = {}) {
     if (!this.scenes[name]) return
     this.cancelInput()
-    const pausing = name === 'setting' && params && params.fromGame && this.currentSceneName === 'game'
-    if (this.currentScene && !pausing) {
-      this.currentScene.hide()
-    }
+    if (this.currentScene && !(name === 'setting' && params.fromGame)) this.currentScene.hide()
     this.currentSceneName = name
     this.currentScene = this.scenes[name]
-    if (this.currentScene) {
-      this.currentScene.show(params || {})
-    }
-    this.resize()
+    this.currentScene.show(params)
+    this.layout()
   }
 
   update(dt) {
-    if (this.currentScene) {
-      this.currentScene.update(dt)
-    }
+    const s = this.currentScene
+    if (!s) return
+    const { state, floorIndex } = s
+    s.update(dt)
+    if (s.state !== state || s.floorIndex !== floorIndex) this.touches.clear()
   }
 
   render() {
     if (!this.currentScene) return
-
-    const ctx = this.ctx
-    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
-    const theme = this.currentSceneName === 'game' ? this.currentScene.theme
-      : this.currentSceneName === 'setting' && this.currentScene.fromGame ? themeForLevel(this.currentScene.level) : THEMES.normal
-    ctx.fillStyle = theme?.letterbox || (theme || THEMES.normal).panel
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
-
+    const { ctx, view, currentScene: scene, controlLayout: pads } = this
+    const { game } = this.scenes
     ctx.save()
     ctx.scale(this.dpr, this.dpr)
     ctx.translate(this.offsetX, this.offsetY)
     ctx.scale(this.scale, this.scale)
-    ctx.imageSmoothingEnabled = false
-    ctx.beginPath()
-    ctx.rect(0, 0, 640, 960)
-    ctx.clip()
-
-    this.currentScene.render(ctx)
-
+    ctx.imageSmoothingEnabled = true
+    const content = pads ? game : this.scenes.main
+    backdrop(ctx, this.rm.images, view, pads && game.theme)
+    atmosphere(ctx, view, pads && game.theme, content.elapsed || 0)
+    if (pads) {
+      game.render(ctx, view)
+      const playing = game.state === 'playing' || game.state === 'theme-preview'
+      if (playing && scene === game) {
+        ctx.save()
+        ctx.scale(1 / this.scale, 1 / this.scale)
+        ctx.translate(-this.offsetX, -this.offsetY)
+        drawVirtualControls(ctx, pads, game.manualDirection, this.held('strike'))
+        ctx.restore()
+      }
+    } else this.scenes.main.render(ctx)
+    if (scene === this.scenes.setting) scene.render(ctx, view, this.scenes.main.data)
     ctx.restore()
+  }
 
-    if (this.controlLayout) {
-      const game = this.scenes.game
-      const enabled = this.currentSceneName === 'game' && game.state === 'playing' && game.controlMode === 'gamepad'
-      ctx.save(); ctx.scale(this.dpr, this.dpr)
-      drawVirtualControls(ctx, this.controlLayout, theme, enabled, game.manualDirection,
-        [...this.touches.values()].some(t => t.kind === 'strike'))
-      ctx.restore()
-    }
+  held(kind) {
+    for (const touch of this.touches.values()) if (touch.kind === kind) return true
+    return false
   }
 
   cancelInput() {
     this.touches.clear()
-    if (this.currentScene?.onTouchCancel) this.currentScene.onTouchCancel()
+    this.currentScene?.onTouchCancel?.()
   }
 
-  touchRegion(screenX, screenY) {
-    const scene = this.currentScene
-    const x = (screenX - this.offsetX) / this.scale, y = (screenY - this.offsetY) / this.scale
-    if (this.currentSceneName === 'game' && scene.state === 'playing') {
-      if (inRect(MODE_SWITCH, x, y)) return 'switch'
-      if (inRect({ x: 270, y: 0, w: 100, h: 100 }, x, y)) return 'pause'
-      if (this.controlLayout) {
-        if (inCircle(this.controlLayout.joystick, screenX, screenY)) return scene.controlMode === 'gamepad' ? 'joystick' : 'ignore'
-        if (inCircle(this.controlLayout.strike, screenX, screenY)) return scene.controlMode === 'gamepad' ? 'strike' : 'ignore'
-      }
-      if (scene.controlMode === 'gamepad') return 'ignore'
-      return x >= 0 && x <= 640 && y >= 100 && y <= 960 ? 'board' : 'ignore'
+  touchRegion(x, y, sx, sy) {
+    if (this.currentSceneName === 'game' && this.currentScene.state === 'playing') {
+      if (contains(PAUSE, x, y)) return 'pause'
+      for (const kind of ['joystick', 'strike']) if (inCircle(this.controlLayout[kind], sx, sy)) return kind
+      return x >= 0 && x <= 640 && y >= 110 && y <= 830 ? 'board' : 'ignore'
     }
     return x >= 0 && x <= 640 && y >= 0 && y <= 960 ? 'scene' : 'ignore'
   }
 
-  // Ownership is chosen at touch-start and kept even when a finger leaves the canvas.
-  handleTouch(type, screenX, screenY, identifier) {
-    if (!this.currentScene) return
-    if (type === 'cancel' && identifier === undefined) { this.cancelInput(); return }
-    const id = identifier === undefined ? 0 : identifier
-    const scene = this.currentScene
-    const designX = (screenX - this.offsetX) / this.scale
-    const designY = (screenY - this.offsetY) / this.scale
-    if (type === 'start') {
-      if (this.touches.has(id)) return
-      const kind = this.touchRegion(screenX, screenY)
-      if (kind === 'ignore' || [...this.touches.values()].some(t => t.kind === kind)) return
-      const touch = { kind, scene, state: scene.state, mode: scene.controlMode }
-      this.touches.set(id, touch)
-      if (kind === 'joystick') scene.setManualDirection(joystickDirection(this.controlLayout.joystick, screenX, screenY))
-      else if (kind === 'strike') scene.manualStrike()
-      else scene.onTouchStart(designX, designY)
+  // Keep touch ownership through a drag. Acquiring a thumb pad cancels a pending
+  // board gesture. A fresh tap can reclaim motion once both thumbs are up.
+  handleTouch(type, sx, sy, id) {
+    const s = this.currentScene
+    if (!s) return
+    if (type === 'cancel' && id === undefined) {
+      this.cancelInput()
       return
     }
-    const touch = this.touches.get(id)
-    if (!touch) return
-    if (touch.scene !== scene || touch.state !== scene.state || touch.mode !== scene.controlMode) {
-      this.touches.delete(id); return
+    id = id ?? 0
+    const x = (sx - this.offsetX) / this.scale,
+      y = (sy - this.offsetY) / this.scale
+    const j = this.controlLayout?.joystick
+    if (type === 'start') {
+      const kind = this.touchRegion(x, y, sx, sy)
+      if (this.touches.has(id) || kind === 'ignore' || this.held(kind)) return
+      if (kind === 'board' && (this.held('joystick') || this.held('strike'))) return
+      const touch = { kind, state: s.state, x, y, floor: s.floorIndex }
+      this.touches.set(id, touch)
+      if (kind === 'joystick' || kind === 'strike') {
+        for (const [key, t] of this.touches) if (t.kind === 'board') this.touches.delete(key)
+        s.setControlMode('gamepad', false)
+        s.aim = null
+        if (kind === 'joystick') s.setManualDirection(joystickDirection(j, sx, sy))
+        else s.manualStrike()
+      } else {
+        if (kind === 'board' && s.gameMode === GAME_MODE.NORMAL) {
+          const cell = s.pickCell(x, y)
+          const b = s.getBarrierAt(cell.col, cell.row)
+          if (b?.type === BARRIER.BOX && !b.moving) touch.box = b
+        }
+        s.onTouchStart(x, y)
+      }
+      return
+    }
+    const t = this.touches.get(id)
+    if (!t) return
+    if (t.state !== s.state || t.floor !== s.floorIndex) {
+      this.touches.delete(id)
+      return
     }
     if (type === 'move') {
-      if (touch.kind === 'joystick') {
-        // The circle gates acquisition only; a captured thumb can roam outside it.
-        scene.setManualDirection(joystickDirection(this.controlLayout.joystick, screenX, screenY))
-      }
-      else if (touch.kind === 'strike' && !inCircle(this.controlLayout.strike, screenX, screenY)) {
-        scene.pendingStrike = false; this.touches.delete(id)
-      }
+      if (t.kind === 'joystick') s.setManualDirection(joystickDirection(j, sx, sy, s.manualDirection))
+      else if (t.box) s.aim = aim(t, x, y)
       return
     }
-    if (type !== 'end' && type !== 'cancel') return
     this.touches.delete(id)
-    if (touch.kind === 'joystick') {
-      if (type === 'end') scene.releaseManual()
-      else scene.setManualDirection(null)
+    if (t.kind === 'joystick') {
+      if (type === 'end') s.releaseManual()
+      else s.setManualDirection(null)
       return
     }
-    if (touch.kind === 'strike') { if (type === 'cancel') scene.pendingStrike = false; return }
-    if (type === 'cancel' || this.touchRegion(screenX, screenY) !== touch.kind) return
-    const mode = scene.controlMode
-    scene.onTouchEnd(designX, designY)
-    if (scene.controlMode !== mode) this.cancelInput()
+    if (t.kind === 'strike') return
+    if (t.kind === 'board') s.aim = null
+    if (type === 'cancel') {
+      if (t.kind === 'scene') s.onTouchCancel?.()
+      return
+    }
+    if (t.box) {
+      const shot = aim(t, x, y)
+      if (shot) {
+        s.setControlMode('finger', false)
+        s.swipeBox(t.box, shot.dx, shot.dy)
+        return
+      }
+    }
+    if (this.touchRegion(x, y, sx, sy) !== t.kind) {
+      if (t.kind === 'scene') s.onTouchCancel?.()
+      return
+    }
+    if (t.kind === 'board') s.setControlMode('finger', false)
+    s.onTouchEnd(x, y)
   }
 
   resize() {
@@ -160,32 +166,76 @@ class SceneManager {
     this.screenW = info.windowWidth
     this.screenH = info.windowHeight
     this.dpr = Math.max(1, Math.min(info.pixelRatio || 1, 3))
-    this.canvas.width = Math.round(this.screenW * this.dpr)
-    this.canvas.height = Math.round(this.screenH * this.dpr)
-    let top = info.safeArea ? info.safeArea.top : 0
-    const bottom = info.safeArea ? info.safeArea.bottom : this.screenH
+    const w = Math.round(this.screenW * this.dpr),
+      h = Math.round(this.screenH * this.dpr)
+    if (this.canvas.width !== w) this.canvas.width = w
+    if (this.canvas.height !== h) this.canvas.height = h
+    this.top = info.safeArea?.top || 0
+    this.bottom = info.safeArea?.bottom || this.screenH
     try {
-      const capsule = wx.getMenuButtonBoundingClientRect && wx.getMenuButtonBoundingClientRect()
-      if (capsule && capsule.bottom > 0) top = Math.max(top, capsule.bottom + 8)
+      const capsule = wx.getMenuButtonBoundingClientRect?.()
+      if (capsule?.bottom > 0) this.top = Math.max(this.top, capsule.bottom + 8)
     } catch (_) {}
-    if (this.currentSceneName === 'game' || (this.currentSceneName === 'setting' && this.currentScene.fromGame)) {
-      this.controlLayout = layoutControls(this.screenW, top, bottom)
-      this.scale = this.controlLayout.scale
-      this.offsetX = this.controlLayout.offsetX
-      this.offsetY = this.controlLayout.offsetY
+    this.layout()
+  }
+
+  layout() {
+    const { top, bottom, screenW: w, screenH: h } = this
+    if (this.currentSceneName === 'game' || this.currentScene?.fromGame) {
+      const pads = (this.controlLayout = layoutControls(w, top, bottom))
+      this.scale = pads.scale
+      this.offsetX = pads.offsetX
+      this.offsetY = pads.offsetY
+      const scene = this.scenes.game
+      if (this.rm.loaded && wx.createCanvas) {
+        if (!scene.groundCache) {
+          const canvas = wx.createCanvas()
+          const pen = canvas?.getContext('2d')
+          if (pen) scene.groundCache = { canvas, pen }
+        }
+        const cache = scene.groundCache
+        if (cache) {
+          const width = Math.min(1536, Math.round(640 * this.scale * this.dpr))
+          if (cache.canvas.width !== width || cache.canvas.height !== Math.round((width * 740) / 640)) {
+            cache.canvas.width = width
+            cache.canvas.height = Math.round((width * 740) / 640)
+            cache.id = null
+          }
+        }
+      }
     } else {
       this.controlLayout = null
-      this.scale = Math.min(this.screenW / 640, Math.max(1, bottom - top) / 960)
-      this.offsetX = (this.screenW - 640 * this.scale) / 2
+      this.scale = Math.min(w / 640, Math.max(1, bottom - top) / 960)
+      this.offsetX = (w - 640 * this.scale) / 2
       this.offsetY = top + (bottom - top - 960 * this.scale) / 2
+    }
+    this.view = {
+      x: -this.offsetX / this.scale,
+      y: -this.offsetY / this.scale,
+      w: w / this.scale,
+      h: h / this.scale,
     }
   }
 
   suspend() {
-    if (this.currentSceneName === 'game' && this.currentScene.state === 'playing') {
-      this.showScene('setting', { fromGame: true, level: this.currentScene.levelNum })
+    if (this.currentSceneName === 'game' && ['playing', 'climbing'].includes(this.currentScene.state)) {
+      this.showScene('setting', {
+        fromGame: true,
+        level: this.currentScene.levelNum,
+        daily: this.currentScene.daily,
+      })
     }
   }
 }
 
+function aim(t, x, y) {
+  const dx = x - t.x,
+    dy = y - t.y
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 28) return null
+  return {
+    box: t.box,
+    dx: Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 0,
+    dy: Math.abs(dx) > Math.abs(dy) ? 0 : Math.sign(dy),
+  }
+}
 module.exports = { SceneManager }

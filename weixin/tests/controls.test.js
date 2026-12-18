@@ -4,6 +4,7 @@ const { GameScene } = require('../js/game-scene')
 const { normalizeData } = require('../js/storage')
 const { BARRIER, PROP, TILE_W, TILE_H } = require('../js/config')
 const { AStar } = require('../js/astar')
+const STEP_MS = 220
 
 function fixture(level = 2, controlMode) {
   let saved = normalizeData({ controlMode })
@@ -59,7 +60,7 @@ test('finger destination smoothly rejoins A* from a mid-cell manual position', (
   const s = fixture(2, 'gamepad')
   s.setManualDirection('right'); tick(s, 100); s.setControlMode('finger'); tap(s, 3, 7)
   const x = s.hero.animX; tick(s, 50)
-  assert.ok(Math.abs(s.hero.animX - x) <= TILE_W * 50 / (300 / 1.1) + 0.01)
+  assert.ok(Math.abs(s.hero.animX - x) <= TILE_W * 50 / STEP_MS + 0.01)
   assert.equal(s.hero.row, 5)
   tick(s, 1300); assert.deepEqual([s.hero.col, s.hero.row], [3, 7])
 })
@@ -92,9 +93,9 @@ test('releasing the joystick smoothly settles on the nearest cell center', () =>
     s.releaseManual()
     assert.equal(s.hero.animX, x, 'release must not teleport')
     tick(s, 10)
-    assert.ok(Math.abs(s.hero.animX - x) <= TILE_W * 10 / (300 / 1.1) + 1e-6)
+    assert.ok(Math.abs(s.hero.animX - x) <= TILE_W * 10 / STEP_MS + 1e-6)
     tick(s, 500)
-    const goal = s.gridToScreen(duration < 136 ? 2 : 3, 5)
+    const goal = s.gridToScreen(duration < STEP_MS / 2 ? 2 : 3, 5)
     assert.equal(s.hero.animX, goal.x); assert.equal(s.hero.animY, goal.y)
     assert.equal(s.heroMoving, false)
   }
@@ -145,7 +146,7 @@ test('release settling respects shoe speed and keeps facing for immediate strike
     const x = s.hero.animX
     s.speedLevel = speedLevel
     s.releaseManual(); tick(s, 10)
-    assert.ok(Math.abs(s.hero.animX - x - TILE_W * 10 / (300 / 1.1) * (speedLevel ? 2 : 1)) < 1e-6)
+    assert.ok(Math.abs(s.hero.animX - x - TILE_W * 10 / STEP_MS * (speedLevel ? 2 : 1)) < 1e-6)
     assert.equal(s.heroFacing, 'right')
   }
 })
@@ -182,9 +183,9 @@ test('manual movement uses base speed and doubles after shoes', () => {
   const s = fixture(2, 'gamepad')
   const x = s.hero.animX, y = s.hero.animY
   s.setManualDirection('right'); tick(s, 100)
-  assert.ok(Math.abs(s.hero.animX - x - TILE_W * 100 / (300 / 1.1)) < 1e-6)
+  assert.ok(Math.abs(s.hero.animX - x - TILE_W * 100 / STEP_MS) < 1e-6)
   s.collectProp({ type: PROP.SHOES, col: 3, row: 5 }); s.setManualDirection('up'); tick(s, 100)
-  assert.ok(Math.abs(s.hero.animY - y + TILE_H * 100 / (300 / 1.1 / 2)) < 1e-6)
+  assert.ok(Math.abs(s.hero.animY - y + TILE_H * 100 / (STEP_MS / 2)) < 1e-6)
 })
 
 test('cancellation stops immediately and removes held and buffered commands', () => {
@@ -203,7 +204,7 @@ test('manual movement and strikes finish the entire tutorial with original score
     assert.ok(path)
     for (const next of path) {
       const dir = next.col > s.hero.col ? 'right' : next.col < s.hero.col ? 'left' : next.row > s.hero.row ? 'down' : 'up'
-      s.setManualDirection(dir); tick(s, 300 / 1.1); s.setManualDirection(null)
+      s.setManualDirection(dir); tick(s, STEP_MS); s.setManualDirection(null)
     }
     tick(s, 1200)
   }
@@ -269,14 +270,14 @@ test('tutorial cherry automatically defers only the box under an off-center hero
   assert.equal(s.tutorialState, 5)
   s.setControlMode('gamepad')
   for (const [direction, tiles] of [['down', 2], ['right', .65], ['up', 1]]) {
-    s.setManualDirection(direction); tick(s, tiles * 300 / 1.1); s.setManualDirection(null)
+    s.setManualDirection(direction); tick(s, tiles * STEP_MS); s.setManualDirection(null)
   }
   tick(s, 50)
   assert.equal(s.tutorialState, 7)
   assert.equal(s.getBarrierAt(2, 5), undefined)
   assert.ok(s.getBarrierAt(4, 3)); assert.ok(s.getBarrierAt(7, 3))
   const x = s.hero.animX
-  s.setManualDirection('right'); tick(s, .5 * 300 / 1.1); s.setManualDirection(null)
+  s.setManualDirection('right'); tick(s, .5 * STEP_MS); s.setManualDirection(null)
   const b = s.getBarrierAt(2, 5)
   assert.ok(b); assert.ok(s.hero.animX > x)
   assert.ok(s.hero.animX - b.animX >= .9 * TILE_W)
@@ -303,7 +304,7 @@ test('small off-center corridor turns align gradually without clipping corners',
   let lastX = s.hero.animX, lastY = s.hero.animY
   for (let n = 0; n < 60; n++) {
     tick(s, 10)
-    assert.ok(Math.abs(s.hero.animX - lastX) / TILE_W + Math.abs(s.hero.animY - lastY) / TILE_H <= 10 / (300 / 1.1) + 1e-6)
+    assert.ok(Math.abs(s.hero.animX - lastX) / TILE_W + Math.abs(s.hero.animY - lastY) / TILE_H <= 10 / STEP_MS + 1e-6)
     for (const b of s.barriers) assert.ok(Math.abs(s.hero.animX - b.animX) >= .9 * TILE_W - 1e-6 || Math.abs(s.hero.animY - b.animY) >= .9 * TILE_H - 1e-6)
     lastX = s.hero.animX; lastY = s.hero.animY
   }
@@ -353,11 +354,11 @@ test('manual contact collects shoes and damage immediately restores base speed',
   assert.equal(s.props.length, 0); assert.equal(s.speedLevel, 1)
   const x = s.hero.animX
   tick(s, 50)
-  assert.ok(Math.abs(s.hero.animX - x - 2 * TILE_W * 50 / (300 / 1.1)) < 1e-6)
+  assert.ok(Math.abs(s.hero.animX - x - 2 * TILE_W * 50 / STEP_MS) < 1e-6)
   s.heroHurt()
   const hurtX = s.hero.animX
   tick(s, 50)
-  assert.ok(Math.abs(s.hero.animX - hurtX - TILE_W * 50 / (300 / 1.1)) < 1e-6)
+  assert.ok(Math.abs(s.hero.animX - hurtX - TILE_W * 50 / STEP_MS) < 1e-6)
 })
 
 test('all authored maps keep continuous motion outside static obstacles across repeated turns', () => {

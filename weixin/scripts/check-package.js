@@ -35,6 +35,10 @@ function checkPackage() {
       }
     }
   }
+  const { IMAGE_FILES, AUDIO_FILES } = require('../js/config')
+  for (const file of [...Object.values(IMAGE_FILES),...Object.values(AUDIO_FILES)]) {
+    if (!files.includes(file)) throw Error('缺少资源 ' + file)
+  }
   // Deliberately conservative budget; the DevTools uploaded size is authoritative.
   if (bytes > 4 * 1024 * 1024) throw Error('主包超过本项目 4 MiB 预算')
   const report = { appid: project.appid, files: files.length, bytes, mib: +(bytes / 1024 / 1024).toFixed(3) }

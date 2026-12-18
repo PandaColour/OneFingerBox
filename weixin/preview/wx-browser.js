@@ -1,4 +1,5 @@
 // Development only; never part of the uploaded game package.
+const assetUrl = key => window.OFB_PREVIEW_ASSETS?.[key] || '/' + key
 const listeners = {}
 const emit = (name, data) => (listeners[name] || []).forEach(fn => fn(data))
 const on = name => callback => { (listeners[name] ||= []).push(callback) }
@@ -44,7 +45,7 @@ window.wx = {
   createInnerAudioContext() {
     const element = new Audio(); audioElements.add(element)
     return {
-      set src(value) { element.src = '/' + value },
+      set src(value) { element.src = assetUrl(value) },
       set loop(value) { element.loop = value }, set volume(value) { element.volume = value },
       play() { element.play().catch(() => {}) }, pause() { element.pause() },
       stop() { element.pause(); element.currentTime = 0 },
@@ -58,7 +59,7 @@ const originalCreateImage = wx.createImage
 wx.createImage = () => {
   const img = originalCreateImage()
   const setter = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src').set
-  Object.defineProperty(img, 'src', { set(value) { setter.call(img, '/' + value) }, get() { return img.getAttribute('src') } })
+  Object.defineProperty(img, 'src', { set(value) { setter.call(img, assetUrl(value)) }, get() { return img.getAttribute('src') } })
   return img
 }
 window.addEventListener('resize', () => emit('resize'))

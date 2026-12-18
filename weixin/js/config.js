@@ -14,7 +14,6 @@ const TILE_H = 70
 const HERO_START = { col: 4, row: 5 }
 const HERO_INIT_BLOOD = 3
 const MAX_MONSTERS = 6
-const MONSTER_CHASE_DIST = 4
 
 // Barrier type enum (matches original C++ BarrierType)
 const BARRIER = {
@@ -40,6 +39,9 @@ const MONSTER = {
   BUG: 6,
   RED: 7,
   PURPLE: 8,
+  WOLF: 9,
+  BEE: 10,
+  SHADOW: 11,
 }
 
 // Prop score
@@ -55,79 +57,15 @@ const MONSTER_SCORE = {
   6: 100, // bug
   7: 200, // red
   8: 150, // purple
+  9: 250, // wolf
+  10: 150, // bee
+  11: 300, // shadow
 }
 
 // Game mode enum
 const GAME_MODE = {
   TUTORIAL: 'tutorial',
   NORMAL:   'normal',
-}
-
-// Sprite frame definitions from OneFingerBox0.png
-const FRAMES_0 = {
-  'LV':                   { x: 0,   y: 0,   w: 35,  h: 32 },
-  'blood':                { x: 36,  y: 0,   w: 55,  h: 46 },
-  'blue_background':      { x: 92,  y: 0,   w: 640, h: 188 },
-  'bomb':                 { x: 733, y: 0,   w: 97,  h: 84 },
-  'box':                  { x: 831, y: 0,   w: 80,  h: 95 },
-  'cherry':               { x: 912, y: 0,   w: 97,  h: 84 },
-  'exit_down':            { x: 0,   y: 189, w: 156, h: 85 },
-  'exit_normal':          { x: 157, y: 189, w: 156, h: 85 },
-  'flower':               { x: 314, y: 189, w: 56,  h: 47 },
-  'green':                { x: 371, y: 189, w: 51,  h: 52 },
-  'hander':               { x: 423, y: 189, w: 85,  h: 108 },
-  'hero_down':            { x: 509, y: 189, w: 129, h: 118 },
-  'hero_pushdown':        { x: 639, y: 189, w: 129, h: 118 },
-  'hero_pushhorizontal':  { x: 769, y: 189, w: 129, h: 118 },
-  'hero_pushright':       { x: 0,   y: 308, w: 129, h: 118 },
-  'hero_pushup':          { x: 130, y: 308, w: 129, h: 118 },
-  'hero_standby':         { x: 260, y: 308, w: 129, h: 118 },
-  'hero_standbyright':    { x: 390, y: 308, w: 129, h: 118 },
-  'hero_up':              { x: 520, y: 308, w: 129, h: 118 },
-  'level_arrow_down':     { x: 650, y: 308, w: 58,  h: 102 },
-  'level_arrow_normal':   { x: 709, y: 308, w: 58,  h: 102 },
-  'level_container':      { x: 768, y: 308, w: 200, h: 200 },
-  'level_down':           { x: 0,   y: 509, w: 100, h: 100 },
-  'level_lock':           { x: 101, y: 509, w: 100, h: 100 },
-  'level_normal':         { x: 202, y: 509, w: 100, h: 100 },
-  'level_star':           { x: 303, y: 509, w: 32,  h: 32 },
-  'main_logo':            { x: 336, y: 509, w: 427, h: 225 },
-  'main_startdown':       { x: 764, y: 509, w: 243, h: 133 },
-  'main_startnormal':     { x: 0,   y: 735, w: 243, h: 133 },
-  'menu_down':            { x: 244, y: 735, w: 146, h: 79 },
-  'menu_normal':          { x: 391, y: 735, w: 146, h: 79 },
-  'monster_bug':          { x: 538, y: 735, w: 79,  h: 58 },
-  'monster_purple':       { x: 618, y: 735, w: 64,  h: 90 },
-  'monster_red':          { x: 683, y: 735, w: 86,  h: 94 },
-  'music_close':          { x: 770, y: 735, w: 170, h: 100 },
-  'music_open':           { x: 0,   y: 869, w: 170, h: 100 },
-  'next_down':            { x: 171, y: 869, w: 154, h: 82 },
-  'next_normal':          { x: 326, y: 869, w: 154, h: 82 },
-  'pause_down':           { x: 481, y: 869, w: 100, h: 100 },
-  'pause_normal':         { x: 582, y: 869, w: 100, h: 100 },
-  're_score':             { x: 683, y: 869, w: 180, h: 52 },
-  'redheart':             { x: 864, y: 869, w: 97,  h: 84 },
-  'score':                { x: 0,   y: 970, w: 110, h: 30 },
-}
-
-// Sprite frame definitions from OneFingerBox1.png
-const FRAMES_1 = {
-  'restart_down':   { x: 0,   y: 0,   w: 155, h: 84 },
-  'restart_normal': { x: 156, y: 0,   w: 155, h: 84 },
-  'result':         { x: 312, y: 0,   w: 285, h: 149 },
-  'setting_down':   { x: 598, y: 0,   w: 100, h: 100 },
-  'setting_normal': { x: 699, y: 0,   w: 100, h: 100 },
-  'share0_down':    { x: 800, y: 0,   w: 100, h: 100 },
-  'share0_normal':  { x: 901, y: 0,   w: 100, h: 100 },
-  'share1_down':    { x: 0,   y: 150, w: 309, h: 165 },
-  'share1_normal':  { x: 310, y: 150, w: 309, h: 165 },
-  'shoes':          { x: 620, y: 150, w: 97,  h: 84 },
-  'sound_close':    { x: 718, y: 150, w: 170, h: 100 },
-  'sound_open':     { x: 0,   y: 316, w: 170, h: 100 },
-  'star_result':    { x: 171, y: 316, w: 169, h: 160 },
-  'stone':          { x: 341, y: 316, w: 80,  h: 96 },
-  'tree_big':       { x: 422, y: 316, w: 129, h: 125 },
-  'tree_small':     { x: 552, y: 316, w: 41,  h: 100 },
 }
 
 // Audio file paths
@@ -148,13 +86,18 @@ const AUDIO_FILES = {
 
 // Image file paths
 const IMAGE_FILES = {
-  sheet0:        'assets/OneFingerBox0.png',
-  sheet1:        'assets/OneFingerBox1.png',
-  main_bg:       'assets/main_background.png',
-  game_bg:       'assets/game_background.png',
+  actors: 'assets/actors.png',
+  courier: 'assets/courier.png',
+  landscape: 'assets/landscape.png',
+  valley: 'assets/valley.jpg',
+  normal: 'assets/vista-0.jpg',
+  garden: 'assets/vista-1.jpg',
+  ice: 'assets/vista-2.jpg',
+  hell: 'assets/vista-3.jpg',
 }
 
-// All 30 levels parsed from ofboxxml.xml
+// Original 30 maps from ofboxxml.xml, retained as reference and for the tutorial.
+// The playable campaign and floor progression live in campaign.js.
 // Map: row 0 = top, row 9 = bottom, matching Resources/ofboxxml.xml.
 // Tile types: 0=empty, 1=box, 2=stone, 3=smalltree, 4=flower, 5=bigtree
 // Monster types: 6=bug, 7=red, 8=purple
@@ -614,10 +557,9 @@ const LEVELS = [
 module.exports = {
   DESIGN_W, DESIGN_H,
   GRID_COLS, GRID_ROWS, TILE_W, TILE_H,
-  HERO_START, HERO_INIT_BLOOD, MAX_MONSTERS, MONSTER_CHASE_DIST,
+  HERO_START, HERO_INIT_BLOOD, MAX_MONSTERS,
   BARRIER, PROP, MONSTER, GAME_MODE,
   PROP_SCORE, MONSTER_SCORE,
-  FRAMES_0, FRAMES_1,
   AUDIO_FILES, IMAGE_FILES,
   LEVELS,
 }

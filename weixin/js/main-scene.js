@@ -1,70 +1,108 @@
-// Main menu scene
-const { DESIGN_W, DESIGN_H } = require('./config')
+const { dayNumber } = require('./daily')
 const { drawGameTitle } = require('./branding')
+const { drawActor } = require('./actors')
+const { sprite } = require('./scenery')
+const { themeForLevel } = require('./themes')
+const { CAMPAIGN_LENGTH } = require('./campaign')
+const { contains, label, icon, box, star, flash, button, INK, CREAM } = require('./ui-controls')
+
+const START = { x: 101, y: 674, w: 438, h: 124 }
+const GUIDE = { x: 106, y: 839, w: 201, h: 87 }
+const SETTINGS = { x: 333, y: 839, w: 201, h: 87 }
+const BOOK = { x: 65, y: 837, w: 89, h: 89 }
+const DAILY = { x: 171, y: 837, w: 298, h: 89 }
+const GEAR = { x: 486, y: 837, w: 89, h: 89 }
 
 class MainScene {
-  constructor(rm, audio, onNavigate) {
+  constructor(rm, audio, onNavigate, storage) {
     this.rm = rm
     this.audio = audio
     this.onNavigate = onNavigate
-    this.touchStart = null
+    this.storage = storage
+    this.elapsed = 0
+    this.level = 1
   }
-
   show() {
+    this.data = this.storage.loadGameData()
+    this.level = this.data.unlockedLevel
     this.audio.playBGM()
   }
-
   hide() {}
-
+  onTouchCancel() {
+    this.pressed = null
+  }
   onTouchStart(x, y) {
-    this.touchStart = { x, y }
+    this.pressed = (this.level > 1 ? [START, BOOK, DAILY, GEAR] : [START, GUIDE, SETTINGS]).find((rect) =>
+      contains(rect, x, y)
+    )
   }
-
   onTouchEnd(x, y) {
-    // Start button area
-    const btnX = DESIGN_W / 2 - 121
-    const btnY = 510
-    const btnW = 243
-    const btnH = 133
-
-    if (x >= btnX && x <= btnX + btnW && y >= btnY && y <= btnY + btnH) {
-      this.audio.playSound('hit')
-      this.onNavigate('level')
-      return
-    }
-
-    // Settings button (top-right area)
-    if (x >= DESIGN_W - 100 && x <= DESIGN_W && y >= 780 && y <= 880) {
-      this.audio.playSound('hit')
-      this.onNavigate('setting')
-      return
-    }
+    const hit = this.pressed
+    this.pressed = null
+    if (!hit || !contains(hit, x, y)) return
+    this.audio.playSound('hit')
+    if (hit === START) this.onNavigate('game', { level: this.level })
+    else if (hit === DAILY) this.onNavigate('game', { daily: dayNumber() })
+    else this.onNavigate('setting', { guide: hit === GUIDE || hit === BOOK })
   }
-
-  update(dt) {}
-
+  update(dt) {
+    this.elapsed += dt
+  }
   render(ctx) {
-    this.rm.theme = 'normal'
-    // Background
-    const bg = this.rm.images.main_bg
-    if (bg && bg.width) {
-      ctx.drawImage(bg, 0, 0, DESIGN_W, DESIGN_H)
-    } else {
-      ctx.fillStyle = '#4a8c3f'
-      ctx.fillRect(0, 0, DESIGN_W, DESIGN_H)
+    const { actors, courier, landscape } = this.rm.images
+    const time = this.elapsed,
+      wave = Math.sin(time / 350)
+    drawGameTitle(ctx, 320, 116)
+    drawActor(ctx, actors, 'monster_8', 104, 339 + wave * 12, 121, time)
+    drawActor(ctx, actors, 'monster_6', 555, 365 - wave * 13, 117, time)
+    if (courier) ctx.drawImage(courier, 48, 224 + wave * 6, 385, 385)
+    ctx.save()
+    ctx.translate(467, 483 - wave * 5)
+    ctx.rotate(0.16 + wave * 0.041)
+    sprite(ctx, landscape, 0, 0, -105, -112, 210, 216)
+    ctx.restore()
+    for (const [x, y] of [
+      [142, 400],
+      [411, 308],
+      [524, 594],
+      [66, 490],
+    ])
+      flash(ctx, x, y, 13 + wave * 5, '#fffaa0')
+    const n = this.level
+    const stage = n > CAMPAIGN_LENGTH ? '无尽 ' + (n - CAMPAIGN_LENGTH) : '第 ' + n + ' 关'
+    box(ctx, 147, 599, 346, 62, 30, 'rgba(22,40,59,.92)', '#fff5c9', 4)
+    star(ctx, 186, 630, 20)
+    label(ctx, stage + '  ·  ' + themeForLevel(n).title, 336, 632, 27)
+    button(ctx, START, n === 1 ? '开始冒险' : '继续冒险', 'gold', 53, this.pressed === START)
+    if (this.level > 1) {
+      for (const [b, key] of [
+        [BOOK, 'book'],
+        [GEAR, 'gear'],
+      ]) {
+        button(ctx, b, null, 'cream', 0, this.pressed === b)
+        icon(ctx, key, b.x + 44, b.y + 40 + (this.pressed === b ? 6 : 0), 24, INK)
+      }
+      const record = this.data.daily
+      const today = record?.day === dayNumber()
+      button(
+        ctx,
+        DAILY,
+        today ? '今日最佳  ' + record.best : '每日三层挑战',
+        'teal',
+        today ? 27 : 31,
+        this.pressed === DAILY
+      )
+      return
     }
-
-    // Public title replaces the old English atlas logo; use actual game actors.
-    drawGameTitle(ctx, DESIGN_W / 2, 205)
-    this.rm.drawFrame0(ctx, 'hero_down', 244, 270, 129, 118)
-    this.rm.drawFrame0(ctx, 'box', 365, 293, 80, 95)
-
-    // Start button
-    this.rm.drawFrame0(ctx, 'main_startnormal', DESIGN_W / 2 - 121, 510, 243, 133)
-
-    // Settings button
-    this.rm.drawFrame1(ctx, 'setting_normal', DESIGN_W - 100, 780, 100, 100)
+    for (const [r, image, text] of [
+      [GUIDE, 'book', '图鉴'],
+      [SETTINGS, 'gear', '设置'],
+    ]) {
+      const dy = this.pressed === r ? 6 : 0
+      button(ctx, r, null, 'teal', 0, dy > 0)
+      icon(ctx, image, r.x + 54, r.y + 39 + dy, 21, CREAM)
+      label(ctx, text, r.x + 128, r.y + 42 + dy, 32, CREAM, '#174467', 4)
+    }
   }
 }
-
-module.exports = { MainScene }
+module.exports = { MainScene, START, GUIDE, SETTINGS }

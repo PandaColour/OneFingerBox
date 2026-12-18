@@ -11,7 +11,7 @@ function bundle() {
   return `(function(){const modules={${modules}},cache={};function load(id){if(cache[id])return cache[id].exports;const module=cache[id]={exports:{}};modules[id](name=>{const parts=id.split('/');parts.pop();for(const p of name.split('/')){if(p==='..')parts.pop();else if(p!=='.')parts.push(p)}return load(parts.join('/')+'.js')},module,module.exports);return module.exports}window.ofb=load('js/runtime.js').startGame();})();`
 }
 
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' }
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' }
 const server = http.createServer((req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost')
@@ -25,6 +25,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }); res.end(data)
   } catch (_) { res.writeHead(404); res.end('Not found') }
 })
-server.listen(Number(process.env.OFB_PREVIEW_PORT || 8765), '127.0.0.1', () => {
+module.exports={bundle,types}
+if(require.main===module) server.listen(Number(process.env.OFB_PREVIEW_PORT || 8765), '127.0.0.1', () => {
   console.log('冒险仓库 本地预览：http://127.0.0.1:' + server.address().port)
 })

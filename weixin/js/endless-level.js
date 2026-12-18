@@ -1,45 +1,53 @@
-const { BARRIER, MONSTER } = require('./config')
+const { BARRIER, MONSTER, GRID_COLS, GRID_ROWS, HERO_START } = require('./config')
+const { CAMPAIGN_LENGTH } = require('./campaign')
+const { reachableCells } = require('./monster-grid')
 
-// DataStream::RandeMapList: repeated hits turn boxes into stone, then trees.
+function shuffle(items, random) {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.min(i, Math.max(0, Math.floor(random() * (i + 1))))
+    const temp = items[j]
+    items[j] = items[i]
+    items[i] = temp
+  }
+  return items
+}
+
+// Reserve a shot straight up from the start and both outer spawn lanes.
+// Try each cell once, so a constant random source cannot stall generation.
 function generateEndlessLevel(level, random = Math.random) {
-  const integer = n => Math.min(n - 1, Math.max(0, Math.floor(random() * n)))
-  const progression = 18 - Math.floor((level - 30) / 2)
-  const boxCount = progression < 12 ? 15 : progression
-  let map
-  for (let attempt = 0; attempt < 32; attempt++) {
-    map = Array.from({ length: 10 }, () => Array(8).fill(0))
-    let boxes = 0
-    for (let step = 0; boxes < boxCount && step < 4096; step++) {
-      const col = integer(8), row = integer(8) + 1
-      if (col === 4 && row === 5) continue
-      if (map[row][col] === 0) { map[row][col] = BARRIER.BOX; boxes++ }
-      else if (map[row][col] === BARRIER.BOX) { map[row][col] = BARRIER.STONE; boxes-- }
-      else if (map[row][col] === BARRIER.STONE && integer(100) > 30) map[row][col] = BARRIER.SMALLTREE
+  const wave = Math.max(0, level - CAMPAIGN_LENGTH - 1)
+  const map = Array.from({ length: GRID_ROWS }, () => Array(GRID_COLS).fill(0))
+  const candidates = []
+  for (let row = 1; row < GRID_ROWS - 1; row++) {
+    for (let col = 0; col < GRID_COLS; col++) {
+      if (col === HERO_START.col && row <= HERO_START.row) continue
+      if (row === HERO_START.row && Math.abs(col - HERO_START.col) <= 1) continue
+      candidates.push({ col, row })
     }
-    if (boxes === boxCount && map.flat().includes(BARRIER.STONE) && map.flat().includes(BARRIER.SMALLTREE)) break
-    map = null
   }
-  // A defective/constant RNG must never hang the game.
-  if (!map) {
-    map = Array.from({ length: 10 }, () => Array(8).fill(0))
-    const cells = []
-    for (let row = 1; row < 9; row++) for (let col = 0; col < 8; col++) {
-      if (col !== 4 || row !== 5) cells.push({ col, row })
+  map[HERO_START.row - 1][HERO_START.col] = BARRIER.BOX
+  const boxCount = 15 - Math.min(3, Math.floor(wave / 6))
+  const walls = 5 + Math.min(5, Math.floor(wave / 4))
+  const tiles = shuffle([
+    ...Array(boxCount - 1).fill(BARRIER.BOX),
+    ...Array.from({ length: walls }, (_, i) => i % 2 ? BARRIER.SMALLTREE : BARRIER.STONE),
+  ], random)
+  let free = GRID_COLS * GRID_ROWS - 1
+  for (const { col, row } of shuffle(candidates, random)) {
+    map[row][col] = tiles[tiles.length - 1]
+    if (reachableCells(map, HERO_START).size === free - 1) {
+      tiles.pop()
+      free--
+      if (!tiles.length) break
+    } else {
+      map[row][col] = 0
     }
-    for (let i = cells.length - 1; i > 0; i--) {
-      const j = integer(i + 1); [cells[i], cells[j]] = [cells[j], cells[i]]
-    }
-    cells.slice(0, boxCount + 2).forEach(({ col, row }, i) => {
-      map[row][col] = i < boxCount ? BARRIER.BOX : i === boxCount ? BARRIER.STONE : BARRIER.SMALLTREE
-    })
   }
-  const count = Math.min(20 + Math.floor((level - 30) / 2), 30)
-  const monsters = Array(count).fill(MONSTER.BUG)
-  for (let i = 0; i < Math.floor(count / 2); i++) {
-    const index = integer(count)
-    if (monsters[index] < MONSTER.PURPLE) monsters[index]++
-  }
-  return { map, monsters }
+
+  const count = Math.min(24, 14 + Math.floor(wave / 2))
+  const monsters = []
+  while (monsters.length < count) monsters.push(...shuffle(Object.values(MONSTER), random))
+  return { map, monsters: monsters.slice(0, count) }
 }
 
 module.exports = { generateEndlessLevel }

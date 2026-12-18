@@ -1,20 +1,29 @@
-// Public-facing identity. Technical asset names and save keys stay unchanged.
+const { label, ramp, flash } = require('./ui-controls')
 const GAME_NAME = '冒险仓库'
-const GAME_DESCRIPTION = '操控角色推动木箱击退怪物，收集道具，在普通、花园、冰雪和地狱场景中闯关，完成关卡后继续挑战无尽模式。'
+const GAME_DESCRIPTION = '与小猫信使一起推箱击退怪物，闯过森林、花园、冰雪与熔岩中的 120 关。'
 const SHARE_TITLE = GAME_NAME + '：用箱子击退怪物！'
 
-function drawGameTitle(ctx, x, y, size = 88) {
+function drawGameTitle(ctx, x, y) {
   ctx.save()
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.font = `bold ${size}px "PingFang SC", "Microsoft YaHei", sans-serif`
-  ctx.lineJoin = 'round'
-  ctx.strokeStyle = '#315534'; ctx.lineWidth = size * 0.18
-  ctx.strokeText(GAME_NAME, x, y + size * 0.07)
-  ctx.strokeStyle = '#fffce0'; ctx.lineWidth = size * 0.1
-  ctx.strokeText(GAME_NAME, x, y)
-  ctx.fillStyle = '#ffe76b'
-  ctx.fillText(GAME_NAME, x, y)
+  ctx.translate(x, y)
+  // Arched two-tone lettering. Paint the shared outside keyline first.
+  for (let pass = 0; pass < 3; pass++) {
+    Array.from(GAME_NAME).forEach((char, i) => {
+      ctx.save()
+      ctx.translate((i - 1.5) * 128, Math.abs(i - 1.5) * 17 - 11)
+      ctx.rotate((i - 1.5) * 0.083)
+      const ink = '#452239'
+      if (pass === 0) label(ctx, char, 0, 12, 131, ink, ink, 34)
+      else if (pass === 1) label(ctx, char, 0, 0, 131, '#a14c25', ink, 30)
+      else {
+        label(ctx, char, 0, 3, 131, '#d97d28', '#fffddf', 17)
+        label(ctx, char, 0, -2, 131, ramp(ctx, -54, 112, '#ffffea', '#fff899', '#ffb221'), '#984017', 6)
+      }
+      ctx.restore()
+    })
+  }
+  flash(ctx, -238, -58, 17)
+  flash(ctx, 237, 76, 14)
   ctx.restore()
 }
 

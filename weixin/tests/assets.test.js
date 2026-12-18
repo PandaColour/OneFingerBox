@@ -2,22 +2,41 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { createHash } = require('node:crypto')
+const { root, checkPackage, runtimeFiles } = require('../scripts/check-package')
 const config = require('../js/config')
+const { THEMES } = require('../js/themes')
 const resources = path.resolve(__dirname, '../../Resources')
-const { THEME_IMAGE_FILES } = require('../js/themes')
 
-test('all six theme assets are distinct PNGs within the package budget', () => {
-  const { createHash } = require('node:crypto')
-  const hashes = new Set()
-  let total = 0
-  for (const file of Object.values(THEME_IMAGE_FILES)) {
-    const data = fs.readFileSync(path.resolve(__dirname, '..', file))
-    assert.ok(file.endsWith('.png'), 'pixel art must not use lossy JPEG: ' + file)
-    assert.equal(data.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', file)
-    hashes.add(createHash('sha256').update(data).digest('hex')); total += data.length
+test('runtime package contains exactly the declared art and audio within 4 MiB', () => {
+  const declared = [...Object.values(config.IMAGE_FILES), ...Object.values(config.AUDIO_FILES)]
+  const packed = runtimeFiles().filter(name => name.startsWith('assets/'))
+  assert.deepEqual(packed.sort(), declared.sort())
+  assert.ok(checkPackage().bytes <= 4 * 1024 * 1024)
+})
+
+// Jump between JPEG segments until the baseline or progressive frame header.
+// Dimensions must match the source rectangles used when extending the scenery.
+function jpegSize(data) {
+  assert.equal(data.readUInt16BE(0), 0xffd8)
+  assert.equal(data.readUInt16BE(data.length - 2), 0xffd9)
+  for (let i = 2; i < data.length - 4; i += 2 + data.readUInt16BE(i + 2)) {
+    const marker = data.readUInt16BE(i)
+    if (marker === 0xffc0 || marker === 0xffc2) return [data.readUInt16BE(i + 7), data.readUInt16BE(i + 5)]
+    if (marker === 0xffda) break
   }
-  assert.equal(hashes.size, 6)
-  assert.ok(total < 2 * 1024 * 1024)
+  assert.fail('Missing JPEG frame header')
+}
+
+test('menu and four theme panoramas are distinct and sized for the scenery renderer', () => {
+  const hashes = new Set()
+  for (const key of ['valley', ...Object.keys(THEMES)]) {
+    const file = config.IMAGE_FILES[key]
+    const data = fs.readFileSync(path.join(root, file))
+    assert.deepEqual(jpegSize(data), [1280, key === 'valley' ? 2880 : 1320], file)
+    hashes.add(createHash('sha256').update(data).digest('hex'))
+  }
+  assert.equal(hashes.size, 5)
 })
 
 test('all 30 levels match the C++ XML exactly, including monster queues', () => {
@@ -33,19 +52,12 @@ test('all 30 levels match the C++ XML exactly, including monster queues', () => 
   }
 })
 
-test('sprite rectangles match original atlases and every runtime asset is byte-identical', () => {
-  for (const index of [0, 1]) {
-    const xml = fs.readFileSync(path.join(resources, `OneFingerBox${index}.xml`), 'utf8')
-    for (const [name, frame] of Object.entries(config['FRAMES_' + index])) {
-      const block = xml.split('<key>' + name + '.png</key>')[1]?.split('</dict>')[0]
-      assert.ok(block, name)
-      for (const [key, original] of [['x', 'x'], ['y', 'y'], ['w', 'width'], ['h', 'height']]) {
-        const re = new RegExp('<key>' + original + '</key>\\s*<integer>(\\d+)</integer>')
-        assert.equal(frame[key], Number(block.match(re)[1]), name + '.' + key)
-      }
-    }
-  }
-  for (const file of [...Object.values(config.IMAGE_FILES), ...Object.values(config.AUDIO_FILES)]) {
-    assert.deepEqual(fs.readFileSync(path.resolve(__dirname, '..', file)), fs.readFileSync(path.join(resources, path.basename(file))), file)
+test('audio matches the original data except the invalid trailing bytes of three MP3s', () => {
+  for (const file of Object.values(config.AUDIO_FILES)) {
+    const name=path.basename(file)
+    const original=fs.readFileSync(path.join(resources,name))
+    // The original trailing metadata causes decoding errors on strict decoders.
+    const trim = { 'win.mp3':7, 'lose.mp3':7, 'push.mp3':135 }[name] || 0
+    assert.deepEqual(fs.readFileSync(path.join(root,file)),original.subarray(0,original.length-trim),file)
   }
 })
