@@ -13,6 +13,7 @@ const TILE_H = 70
 // C++ Cross: row 0 is the top, row 9 is the bottom.
 const HERO_START = { col: 4, row: 5 }
 const HERO_INIT_BLOOD = 3
+const HERO_MAX_BLOOD = 5
 const MAX_MONSTERS = 6
 
 // Barrier type enum (matches original C++ BarrierType)
@@ -557,7 +558,7 @@ const LEVELS = [
 module.exports = {
   DESIGN_W, DESIGN_H,
   GRID_COLS, GRID_ROWS, TILE_W, TILE_H,
-  HERO_START, HERO_INIT_BLOOD, MAX_MONSTERS,
+  HERO_START, HERO_INIT_BLOOD, HERO_MAX_BLOOD, MAX_MONSTERS,
   BARRIER, PROP, MONSTER, GAME_MODE,
   PROP_SCORE, MONSTER_SCORE,
   AUDIO_FILES, IMAGE_FILES,

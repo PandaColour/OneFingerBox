@@ -1,4 +1,5 @@
 const { CAMPAIGN_LENGTH } = require('./campaign')
+const { HERO_INIT_BLOOD, HERO_MAX_BLOOD } = require('./config')
 const FIRST_ENDLESS = CAMPAIGN_LENGTH + 1
 const STORAGE_KEY = 'ofb_game_data'
 const integer = (value, fallback, min, max) => Number.isFinite(value) ? Math.max(min, Math.min(max, Math.floor(value))) : fallback
@@ -21,7 +22,7 @@ function normalizeData(raw = {}) {
     daily: { day:counter(raw.daily?.day), best:counter(raw.daily?.best), streak:counter(raw.daily?.streak) },
     controlMode: raw.controlMode === 'gamepad' ? 'gamepad' : 'finger',
     currentLevel: unlockedLevel, unlockedLevel,
-    blood: integer(raw.blood, 3, 1, 3),
+    blood: Number.isInteger(raw.blood) && raw.blood >= 1 && raw.blood <= HERO_MAX_BLOOD ? raw.blood : HERO_INIT_BLOOD,
     boxProp: integer(raw.boxProp, 0, 0, 999), levelStars,
     bestCombo: counter(raw.bestCombo), bestScore: counter(raw.bestScore), totalKills: counter(raw.totalKills),
     endlessLevel: Math.max(FIRST_ENDLESS, unlockedLevel),

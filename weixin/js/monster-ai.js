@@ -1,4 +1,4 @@
-const { GRID_COLS, GRID_ROWS, MONSTER } = require('./config')
+const { GRID_COLS, GRID_ROWS, BARRIER, MONSTER } = require('./config')
 const { AStar } = require('./astar')
 
 // Milliseconds per tile. A normal step is always slower than the hero.
@@ -59,6 +59,39 @@ function planRush(m, target, occupied) {
   return steps >= distance ? { dc, dr, steps } : null
 }
 
+// The warning and the actual shot must agree on how far a box can travel.
+function boxTravel(grid, box, dc, dr) {
+  let steps = 0
+  while (grid[box.row + dr * (steps + 1)]?.[box.col + dc * (steps + 1)] === 0) steps++
+  return steps
+}
+
+// Look back from the hero along each clear lane. Reds can make a short
+// approach to the far side of a crate, shadows only exploit an adjacent one.
+// Replan on each step until the monster actually starts the warning.
+function planPush(m, hero, occupied, grid, barriers) {
+  if (m.cooldown || (m.type !== MONSTER.RED && m.type !== MONSTER.SHADOW)) return null
+  if (Math.abs(hero.col - m.col) + Math.abs(hero.row - m.row) < 2) return null
+  let best
+  for (const [dc, dr] of DIRECTIONS) {
+    let col = hero.col - dc, row = hero.row - dr
+    while (free(col, row, occupied)) { col -= dc; row -= dr }
+    if (grid[row]?.[col] !== BARRIER.BOX) continue
+    const box = barriers.find(b => b.col === col && b.row === row)
+    if (!box || box.moving) continue
+    const c = col - dc, r = row - dr
+    const distance = Math.abs(m.col - c) + Math.abs(m.row - r)
+    if (distance === 0) {
+      const steps = 1 + boxTravel(grid, box, dc, dr)
+      return { intent: { push: true, box, dc, dr, steps } }
+    }
+    if (m.type !== MONSTER.RED || distance > 4 || distance >= (best?.length ?? Infinity)) continue
+    const path = AStar.findPath(m.col, m.row, c, r, occupied)
+    if (path && path.length <= 4 && (!best || path.length < best.length)) best = path
+  }
+  return best?.[0]
+}
+
 function chooseStep(m, hero, next, occupied, random = Math.random) {
   const shadow = m.type === MONSTER.SHADOW
   const target = shadow ? predictTarget(hero, next, occupied) : hero
@@ -94,4 +127,4 @@ function chooseStep(m, hero, next, occupied, random = Math.random) {
   return path?.[0] || pick(roaming)
 }
 
-module.exports = { PACE, canRush, reserveMonsterCells, spawnCell, chooseStep }
+module.exports = { PACE, canRush, reserveMonsterCells, spawnCell, chooseStep, planPush, boxTravel }

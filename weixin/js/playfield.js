@@ -1,6 +1,9 @@
 const { ground, board, sprite } = require('./scenery')
 const { drawActor } = require('./actors')
 const { drawWorld } = require('./world-renderer')
+const { drawFloorFeatures, drawDeviceEffects, deviceHint } = require('./device-art')
+const { HERO_INIT_BLOOD, HERO_MAX_BLOOD } = require('./config')
+const { nextUncleared } = require('./floors')
 const { CAMPAIGN_LENGTH } = require('./campaign')
 const {
   INK,
@@ -68,8 +71,9 @@ function targets(s, ctx) {
   }
   for (const m of s.monsters) {
     if (!m.intent || !m.warnTime) continue
-    const { dc, dr, steps } = m.intent
-    for (let i = 1; i <= steps; i++) {
+    const { dc, dr, steps, push } = m.intent
+    // A shove starts one cell beyond the crate. Its tile is occupied.
+    for (let i = push ? 2 : 1; i <= steps; i++) {
       const c = m.col + dc * i,
         r = m.row + dr * i
       if (s.isBlocked(c, r)) break
@@ -93,10 +97,24 @@ function targets(s, ctx) {
           [x - dy * offset, y - dx * offset],
           [x - dx * length - dy * offset, y - dy * length - dx * offset],
         ],
-        'rgba(255,248,191,.74)',
+        a.hostile ? '#ff3549' : 'rgba(255,248,191,.74)',
         6
       )
     }
+  }
+}
+
+function showThreat(s, ctx) {
+  for (const m of s.monsters) {
+    if (!m.intent?.push || !m.warnTime) continue
+    const { box: crate, dc, dr } = m.intent
+    if (crate.moving || !s.barriers.includes(crate)) continue
+    const x = crate.animX + 38, y = crate.animY + 29
+    const pulse = 2 * Math.sin(s.elapsed / 60)
+    box(ctx, x - 35, y - 34, 70, 67, 12, 'rgba(255,34,50,.27)', '#ff123f', 6 + pulse)
+    box(ctx, x - 35, y - 34, 70, 67, 12, null, '#fff79f', 2)
+    disc(ctx, x, y, 19, '#dc1834', '#ffed94', 3)
+    arrow(ctx, x + dc * pulse, y + dr * pulse, dc, dr, 10, '#fff')
   }
 }
 
@@ -179,9 +197,9 @@ function drawHUD(s, ctx) {
     count > 1 ? 20 : 22,
     '#fff'
   )
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < HERO_MAX_BLOOD; i++) {
     ctx.globalAlpha = i < s.blood ? 1 : 0.23
-    drawActor(ctx, actors, 'prop_3', 212 + i * 55, 78, 59)
+    drawActor(ctx, actors, 'prop_3', 187 + i * 41, 72, 45)
   }
   ctx.globalAlpha = 1
   line(
@@ -214,26 +232,31 @@ function drawHUD(s, ctx) {
       '#978090',
       2
     )
-    if (s.combo > 1 && s.comboTimer > 0) {
+    const threat = s.monsters.some(m => m.intent?.push && m.warnTime > 0) ||
+      s.anims.some(a => a.hostile)
+    if (s.stunTime > 0 || threat) {
+      label(ctx, s.stunTime > 0 ? '撞晕了！' : '怪物推箱，躲开红线！', 422, 891, 26, '#ff9987')
+    } else if (s.combo > 1 && s.comboTimer > 0) {
       label(ctx, s.combo + ' 连击', 419, 885, 30, '#ffdc5a')
       box(ctx, 287, 905, (262 * s.comboTimer) / 2500, 5, 2, '#ffc342')
     } else {
-      const hint = s.speedLevel
-        ? '疾速靴生效中'
-        : s.autoPush?.approachOnly
-          ? '再点木箱即可推出'
-          : s.levelNum === 2
-            ? '近处点箱，远处滑箱'
-            : count > 1
-              ? floorIndex + 1 === count
-                ? '最后一层  ·  击退全部怪物'
-                : '第 ' + (floorIndex + 1) + ' / ' + count + ' 层  ·  清怪升层'
-              : s.monsterQueue.length === s.monsterSpawnIndex
-                ? '击退剩余怪物'
-                : '还会有 ' + (s.monsterQueue.length - s.monsterSpawnIndex) + ' 只增援'
-      label(ctx, hint, 422, 891, 24)
+      const hint = statusHint(s)
+      label(ctx, hint, 422, 891, Math.min(24, 365 / hint.length))
     }
   }
+}
+
+function statusHint(s) {
+  if (s.autoPush?.approachOnly) return '再点木箱即可推出'
+  if (s.clearedFloors?.has(s.floorIndex)) {
+    const next = nextUncleared(s.floorIndex, s.floorCount, s.clearedFloors)
+    if (next >= 0) return '本层已清空 · 去第 ' + (next + 1) + ' 层'
+  }
+  const hint = deviceHint(s)
+  if (hint) return hint
+  if (s.levelNum === 2) return '近处点箱，远处滑箱'
+  const reserve = s.monsterQueue.length - s.monsterSpawnIndex
+  return reserve > 0 ? '还会有 ' + reserve + ' 只增援' : '击退剩余怪物'
 }
 
 function result(s, ctx) {
@@ -282,6 +305,11 @@ function result(s, ctx) {
     label(ctx, item[0], 163 + 157 * i, 544, 22, '#8b502c')
     label(ctx, item[1], 163 + 157 * i, 582, 32, INK)
   }
+  if (!s.daily) {
+    const nextBlood = s.data.unlockedLevel === s.levelNum + 1 ? s.data.blood : HERO_INIT_BLOOD
+    const health = won ? '下一关带入 ' + nextBlood + ' 颗心' : '重新挑战恢复 ' + HERO_INIT_BLOOD + ' 颗心'
+    label(ctx, health, 320, 630, 23, '#914224')
+  }
   button(ctx, HOME, null, 'cream')
   icon(ctx, 'home', 101, 705, 23)
   if (won && !s.daily) {
@@ -293,8 +321,9 @@ function result(s, ctx) {
 
 function renderGame(s, ctx, view = { x: 0, y: 0, w: 640, h: 960 }) {
   if (s.state === 'climbing' && s.nextFloor) {
-    const t = Math.min(1, Math.max(0, (940 - s.climbTimer) / 800))
-    const distance = 748 * t * t * (3 - 2 * t)
+    const direction = s.nextFloor.floorIndex > s.floorIndex ? 1 : -1
+    const t = Math.min(1, Math.max(0, (0.86 - s.climbTimer / s.nextFloor.duration) / 0.72))
+    const distance = direction * 748 * t * t * (3 - 2 * t)
     ctx.save()
     ctx.beginPath()
     ctx.rect(0, 110, 640, 740)
@@ -303,8 +332,9 @@ function renderGame(s, ctx, view = { x: 0, y: 0, w: 640, h: 960 }) {
     ctx.fillRect(0, 110, 640, 740)
     ctx.translate(0, distance)
     ground(ctx, s)
+    drawFloorFeatures(s, ctx)
     drawWorld(s, ctx)
-    ctx.translate(0, -748)
+    ctx.translate(0, -748 * direction)
     board(ctx, s.nextFloor)
     s.nextFloor.map.forEach((row, r) =>
       row.forEach((type, c) => {
@@ -315,16 +345,20 @@ function renderGame(s, ctx, view = { x: 0, y: 0, w: 640, h: 960 }) {
     ctx.restore()
   } else {
     ground(ctx, s)
+    drawFloorFeatures(s, ctx)
+    drawDeviceEffects(s, ctx)
     targets(s, ctx)
     drawWorld(s, ctx)
+    showThreat(s, ctx)
     effects(s, ctx)
   }
   drawHUD(s, ctx)
   if (s.handVisible) tutorial(s, ctx)
   if (s.state === 'climbing') {
+    const from = s.nextFloor.viaPortal ? '穿过地洞' : '第 ' + (s.floorIndex + 1) + ' 层已清空'
     box(ctx, 82, 376, 476, 151, 45, INK, s.theme.trim, 6)
-    label(ctx, '第 ' + (s.floorIndex + 1) + ' 层已清空', 320, 422, 30)
-    label(ctx, '前往第 ' + (s.floorIndex + 2) + ' 层', 320, 479, 41, '#ffda54')
+    label(ctx, from, 320, 422, 30)
+    label(ctx, '前往第 ' + (s.nextFloor.floorIndex + 1) + ' 层', 320, 479, 41, '#ffda54')
   } else if (s.state === 'win' || s.state === 'lose') {
     ctx.fillStyle = 'rgba(11,11,39,.65)'
     ctx.fillRect(view.x, view.y, view.w, view.h)

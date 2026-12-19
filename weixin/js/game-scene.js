@@ -2,14 +2,16 @@
 const {
   DESIGN_W,
   GRID_COLS, GRID_ROWS, TILE_W, TILE_H,
-  HERO_START, HERO_INIT_BLOOD, MAX_MONSTERS,
+  HERO_START, HERO_INIT_BLOOD, HERO_MAX_BLOOD, MAX_MONSTERS,
   BARRIER, PROP, MONSTER, PROP_SCORE, MONSTER_SCORE,
   GAME_MODE,
 } = require('./config')
 const { dailyRoute, randomFor, recordDaily } = require('./daily')
+const { freezeFloor, portalsFor, nextUncleared } = require('./floors')
+const { setupDevices, updateDevices } = require('./devices')
 const { AStar } = require('./astar')
 const { CAMPAIGN_LENGTH, campaignFloor, floorCount } = require('./campaign')
-const { PACE, canRush, reserveMonsterCells, spawnCell, chooseStep } = require('./monster-ai')
+const { PACE, canRush, reserveMonsterCells, spawnCell, chooseStep, planPush, boxTravel } = require('./monster-ai')
 const { reachableCells, canLaunch } = require('./monster-grid')
 const { generateEndlessLevel } = require('./endless-level')
 const { themeForLevel } = require('./themes')
@@ -39,6 +41,23 @@ const TUT_TARGETS = {
   // ADDPROP: auto-advance, no tap
   [TUT.CLICKPROP]:  { col: 4, row: 4 },
   [TUT.MOVETOBOX2]: { col: 4, row: 3 },
+}
+
+const HINTS = {
+  3: '踩火焰机关，小心红怪推箱',
+  4: '点地洞穿层，可原路返回',
+  5: '踩闪电，随机击退一只怪',
+  6: '踩旋风，卷走附近的怪物',
+  7: '打碎两个箱子，落下补给',
+  8: '击退两只怪，落下雷电机关',
+  9: '限时补给，十秒内踩下',
+  10: '踩下机关，十五秒后落雷',
+  11: '危险！落雷也可能击中你',
+  12: '火焰与旋风，只能用一次',
+  13: '打碎两个箱子，落下旋风',
+  14: '击退两只怪，限时火雷落下',
+  15: '雷电与补给，同时触发',
+  16: '三层相通，清完所有层过关',
 }
 
 const STEP_MS = 220
@@ -75,8 +94,11 @@ class GameScene {
     this.floorCount = this.route ? this.route.length : floorCount(this.levelNum)
     this.theme = themeForLevel(this.levelNum)
     this.score = 0
-    this.blood = HERO_INIT_BLOOD
-    this.boxProp = this.daily ? 0 : (this.data.boxProp || 0)
+    this.rooms = new Map()
+    this.clearedFloors = new Set()
+    const continuing = !this.daily && this.levelNum > 1 && this.levelNum === this.data.unlockedLevel
+    this.blood = continuing ? (this.data.blood || HERO_INIT_BLOOD) : HERO_INIT_BLOOD
+    this.boxProp = continuing ? (this.data.boxProp || 0) : 0
     this.propGetCount = 0
     this.boxDestroyCount = 0
     this.kills = 0
@@ -87,10 +109,13 @@ class GameScene {
   }
 
   initFloor() {
-    this.random = this.daily ? randomFor(this.daily,this.floorIndex) : () => Math.random()
     if (this.route) this.theme = themeForLevel(this.route[this.floorIndex])
     this.clearTimers()
     this.state = 'playing'
+    this.stunTime = 0
+    this.hint = null
+    this.portalTarget = null
+    this.arrivalPortal = null
     this.climbTimer = 0
     this.combo = 0
     this.comboTimer = 0
@@ -113,17 +138,29 @@ class GameScene {
     this.heroFacing = 'down'
     this.aim = null
 
-    // Grid
-    this.grid = []
-    this.drawSequence = 0
-    this.barriers = []
-    this.monsters = []
-    this.props = []
     this.hero = { col: HERO_START.col, row: HERO_START.row, animX: 0, animY: 0 }
     this.updateHeroAnim()
     this.heroPath = []
     this.heroMoving = false
     this.heroAnim = null
+    const room = this.rooms.get(this.floorIndex)
+    if (room) {
+      Object.assign(this, room)
+      this.rooms.delete(this.floorIndex)
+      this.hero.drawOrder = this.drawSequence++
+      return
+    }
+
+    this.random = this.daily ? randomFor(this.daily, this.floorIndex) : () => Math.random()
+    this.portals = []
+    this.devices = []
+    this.deviceEffects = []
+    this.pendingDrops = []
+    this.grid = []
+    this.drawSequence = 0
+    this.barriers = []
+    this.monsters = []
+    this.props = []
     this.floatScores = []
     this.anims = []
 
@@ -152,8 +189,14 @@ class GameScene {
     if (this.gameMode === GAME_MODE.TUTORIAL) {
       this.initTutorial()
     } else {
+      this.portals = portalsFor(this.grid, this.floorIndex, this.floorCount)
       this.initPropIndexes()
       this.spawnMonsters(this.monsterSpawnInterval)
+      setupDevices(this)
+      if (!this.daily && this.floorIndex === 0) {
+        const text = HINTS[this.levelNum]
+        if (text) this.hint = { text, until: 3600 }
+      }
     }
     this.hero.drawOrder = this.drawSequence++
   }
@@ -381,6 +424,11 @@ class GameScene {
   getBarrierAt(col, row) { return this.barriers.find(b => b.col === col && b.row === row) }
   getMonsterAt(col, row) { return this.monsters.find(m => m.col === col && m.row === row) }
 
+  isFloorFeature(col, row) {
+    const here = p => p.col === col && p.row === row
+    return this.portals.some(here) || this.devices.some(here)
+  }
+
   getObstacles() {
     const obs = new Set()
     for (const b of this.barriers) obs.add(b.col + ',' + b.row)
@@ -392,6 +440,7 @@ class GameScene {
   onTouchCancel() { this.clearControlInput() }
 
   clearControlInput() {
+    this.portalTarget = null
     this.autoPush = null
     this.aim = null
     this.manualDirection = null
@@ -403,7 +452,7 @@ class GameScene {
   }
 
   setControlMode(mode, persist = true) {
-    if (this.state !== 'playing' || !['finger', 'gamepad'].includes(mode) || mode === this.controlMode) return
+    if (this.stunTime > 0 || this.state !== 'playing' || !['finger', 'gamepad'].includes(mode) || mode === this.controlMode) return
     this.clearControlInput()
     // Cancel a finger tween at its physical position, never at its destination.
     this.heroAnim = null
@@ -427,13 +476,13 @@ class GameScene {
       if (this.controlMode === 'gamepad') this.heroMoving = false
       return
     }
-    if (this.state !== 'playing' || this.controlMode !== 'gamepad' || !DIRECTIONS[direction]) return
+    if (this.stunTime > 0 || this.state !== 'playing' || this.controlMode !== 'gamepad' || !DIRECTIONS[direction]) return
     this.manualDirection = direction
     this.setFacing(...DIRECTIONS[direction])
   }
 
   releaseManual() {
-    if (this.state !== 'playing' || this.controlMode !== 'gamepad') return
+    if (this.stunTime > 0 || this.state !== 'playing' || this.controlMode !== 'gamepad') return
     this.setManualDirection(null)
     this.manualSettling = true
   }
@@ -472,7 +521,7 @@ class GameScene {
   }
 
   stepManual(dt) {
-    if (this.controlMode !== 'gamepad' || this.state !== 'playing' || this.tutorialBusy()) return
+    if (this.stunTime > 0 || this.controlMode !== 'gamepad' || this.state !== 'playing' || this.tutorialBusy()) return
     if (this.manualSettling) { this.stepManualSettle(dt); return }
     const dir = DIRECTIONS[this.manualDirection]
     if (!dir) { this.heroMoving = false; return }
@@ -501,7 +550,7 @@ class GameScene {
   }
 
   manualStrike() {
-    if (this.state !== 'playing' || this.controlMode !== 'gamepad' || this.tutorialBusy()) return false
+    if (this.stunTime > 0 || this.state !== 'playing' || this.controlMode !== 'gamepad' || this.tutorialBusy()) return false
     this.syncHeroCell()
     const [dx, dy] = DIRECTIONS[this.heroFacing]
     const col = this.hero.col + dx, row = this.hero.row + dy
@@ -541,7 +590,7 @@ class GameScene {
       return
     }
 
-    if (this.controlMode === 'gamepad') return
+    if (this.controlMode === 'gamepad' || this.stunTime > 0) return
     this.autoPush = null
     const { col, row } = this.pickCell(x, y)
     if (!this.isValidGrid(col, row)) return
@@ -577,7 +626,7 @@ class GameScene {
     const cell = this.screenToGrid(x, y)
     // A raised crate lid is tappable, but a lower tile can't steal the
     // tutorial target or a tap on a prop.
-    if (this.gameMode !== GAME_MODE.TUTORIAL && !this.props.some(p => p.col === cell.col && p.row === cell.row)) {
+    if (this.gameMode !== GAME_MODE.TUTORIAL && !this.isFloorFeature(cell.col, cell.row) && !this.props.some(p => p.col === cell.col && p.row === cell.row)) {
       const below = this.getBarrierAt(cell.col, cell.row + 1)
       if (below && below.type === BARRIER.BOX && y >= below.animY - 12 &&
           x > below.animX + 7 && x < below.animX + TILE_W - 7) return below
@@ -586,6 +635,15 @@ class GameScene {
   }
 
   processTap(col, row) {
+    if (this.stunTime > 0) return false
+    const portal = this.portals.find(p => p.col === col && p.row === row)
+    if (portal) {
+      if (this.atPortal(portal)) return this.changeFloor(portal.to, true)
+      if (!this.moveHeroTo(col, row)) return false
+      this.arrivalPortal = null
+      this.portalTarget = portal
+      return true
+    }
     const barrier = this.getBarrierAt(col, row)
     if (!barrier) return this.moveHeroTo(col, row)
     if (barrier.type !== BARRIER.BOX || barrier.moving) return false
@@ -609,7 +667,7 @@ class GameScene {
   }
 
   swipeBox(box, dx, dy) {
-    if (this.gameMode === GAME_MODE.TUTORIAL || this.state !== 'playing' ||
+    if (this.stunTime > 0 || this.gameMode === GAME_MODE.TUTORIAL || this.state !== 'playing' ||
         !box || box.type !== BARRIER.BOX || box.moving || !this.barriers.includes(box)) return false
     const c = box.col-dx, r = box.row-dy
     this.autoPush = null
@@ -646,6 +704,8 @@ class GameScene {
   }
 
   moveHeroTo(targetCol, targetRow) {
+    if (this.stunTime > 0) return false
+    this.portalTarget = null
     this.autoPush = null
     const obstacles = this.getObstacles()
     let start, path
@@ -704,7 +764,7 @@ class GameScene {
   }
 
   pushBox(box) {
-    if (box.moving) return false
+    if (box.moving || this.stunTime > 0) return false
     const heroCell = this.screenToGrid(this.hero.animX + TILE_W / 2, this.hero.animY + TILE_H / 2)
     const dirCol = box.col - heroCell.col
     const dirRow = box.row - heroCell.row
@@ -718,29 +778,24 @@ class GameScene {
 
     this.lastStrike = this.elapsed
     this.autoPush = null
-    const pushPath = []
-    let cc = box.col + dirCol
-    let cr = box.row + dirRow
+    this.setFacing(dirCol, dirRow)
+    return this.slideBox(box, dirCol, dirRow)
+  }
 
-    while (this.isValidGrid(cc, cr)) {
-      if (this.getBarrierAt(cc, cr)) break
-      pushPath.push({ col: cc, row: cr })
-      cc += dirCol
-      cr += dirRow
-    }
-
-    if (pushPath.length === 0) {
+  slideBox(box, dc, dr, attack = null) {
+    // A new obstacle can shorten a warned lane, but removing one during
+    // wind-up must never extend the attack into an unmarked tile.
+    const steps = Math.min(boxTravel(this.grid, box, dc, dr), attack ? attack.steps - 1 : Infinity)
+    if (!steps) {
+      if (attack) return false
       // Obstacle right next to box — box shatters
       this.destroyBox(box)
       this.audio.playSound('hit')
-      this.setFacing(dirCol, dirRow)
       return true
     }
 
-    // Box slides to the last empty cell and STOPS there (survives)
-    const lastCell = pushPath[pushPath.length - 1]
     const fromPos = this.gridToScreen(box.col, box.row)
-    const toPos = this.gridToScreen(lastCell.col, lastCell.row)
+    const toPos = this.gridToScreen(box.col + dc * steps, box.row + dr * steps)
 
     box.moving = true
     box.animX = fromPos.x; box.animY = fromPos.y
@@ -750,11 +805,36 @@ class GameScene {
     this.anims.push({
       type: 'box', fromX: fromPos.x, fromY: fromPos.y,
       toX: toPos.x, toY: toPos.y,
-      duration: pushPath.length * SLIDE_MS, elapsed: 0, barrier: box,
+      duration: steps * SLIDE_MS, elapsed: 0, barrier: box, hostile: !!attack,
     })
-
-    this.setFacing(dirCol, dirRow)
     return true
+  }
+
+  hitByBox(box) {
+    // The crate breaks even against temporary protection, so a second shot
+    // can never pin the hero under a solid tile or refresh the stun.
+    this.destroyBox(box)
+    if (this.stopHeroCheck) return
+    this.heroAnim = null
+    this.syncHeroCell()
+    this.clearControlInput()
+    this.heroHurt()
+    if (this.state === 'playing') this.stunTime = 650
+  }
+
+  stopBox(index) {
+    const { barrier: b, hostile } = this.anims[index]
+    if (this.isFloorFeature(b.col, b.row)) {
+      this.destroyBox(b)
+      return
+    }
+    const stop = this.gridToScreen(b.col, b.row)
+    b.animX = stop.x; b.animY = stop.y; b.moving = false
+    // An enemy already walking into this tile can hit the crate after landing.
+    // Record the latest shooter so a delayed impact credits the right streak.
+    b.lastPushHostile = hostile
+    this.anims.splice(index, 1)
+    this.audio.playSound('box')
   }
 
   updateHeroAnim() {
@@ -775,15 +855,15 @@ class GameScene {
     this.onPropTrigger()
   }
 
-  killMonster(monster, byBomb = false) {
+  killMonster(monster, indirect = false) {
     const idx = this.monsters.indexOf(monster)
     if (idx < 0) return
     this.monsters.splice(idx, 1)
     this.kills++
     this.burst('kill', monster)
     let score = MONSTER_SCORE[monster.type] || 100
-    // Only box hits build the streak. A bomb still awards full base points.
-    if (!byBomb && this.gameMode === GAME_MODE.NORMAL) {
+    // Only the player’s own crate builds a streak. Spells, bombs and enemy shots give base points.
+    if (!indirect && this.gameMode === GAME_MODE.NORMAL) {
       this.combo++
       this.comboTimer = 2500
       this.bestCombo = Math.max(this.bestCombo, this.combo)
@@ -791,12 +871,13 @@ class GameScene {
     }
     this.score += score
     this.floatScores.push({ x: monster.animX, y: monster.animY, text: '+' + score, timer: 1000 })
-    if (!byBomb) this.audio.playSound('kill')
+    if (!indirect) this.audio.playSound('kill')
   }
 
   checkPropCollect() {
     for (let i = this.props.length - 1; i >= 0; i--) {
       const prop = this.props[i]
+      if (prop.expiresAt && prop.expiresAt <= this.elapsed) continue
       // Free directional walking must not consume a later tutorial's prop early.
       if (this.gameMode === GAME_MODE.TUTORIAL) {
         const target = TUT_TARGETS[this.tutorialState]
@@ -829,7 +910,7 @@ class GameScene {
           this.addBoxAtRandom()
         }
         break
-      case PROP.REDHEART: this.audio.playSound('blood'); this.blood = Math.min(3, this.blood + 1); break
+      case PROP.REDHEART: this.audio.playSound('blood'); this.blood = Math.min(HERO_MAX_BLOOD, this.blood + 1); break
       case PROP.SHOES: this.audio.playSound('yahoo'); this.speedLevel = 1; break
     }
   }
@@ -907,7 +988,7 @@ class GameScene {
     const occupied = this.getObstacles()
     reserveMonsterCells(occupied, this.monsters)
     if (this.manualSettleTarget) occupied.add(this.manualSettleTarget.col + ',' + this.manualSettleTarget.row)
-    for (const p of [...this.props, ...this.heroPath, this.hero]) occupied.add(p.col + ',' + p.row)
+    for (const p of [...this.portals, ...this.devices, ...this.props, ...this.heroPath, this.hero]) occupied.add(p.col + ',' + p.row)
     if (this.heroAnim) {
       const p = this.screenToGrid(this.heroAnim.toX + TILE_W / 2, this.heroAnim.toY + TILE_H / 2)
       occupied.add(p.col + ',' + p.row)
@@ -976,6 +1057,20 @@ class GameScene {
   }
 
   moveMonster(m) {
+    if (m.intent?.push) {
+      const attack = m.intent
+      const { box, dc, dr } = attack
+      m.intent = null
+      m.warnTime = 0
+      m.moveDelay = 850
+      m.cooldown = 2
+      // Swatting the box away or breaking it interrupts the attack. A new
+      // box at the same coordinates is never fired without its own warning.
+      if (!box.moving && this.getBarrierAt(m.col + dc, m.row + dr) === box) {
+        this.slideBox(box, dc, dr, attack)
+      }
+      return
+    }
     const occupied = this.getObstacles()
     reserveMonsterCells(occupied, this.monsters, m)
     let next
@@ -999,11 +1094,18 @@ class GameScene {
         : null
       const dir = DIRECTIONS[this.manualDirection]
       const ahead = dir ? { col: this.hero.col + dir[0], row: this.hero.row + dir[1] } : target
-      next = chooseStep(m, this.hero, ahead, occupied, this.random)
+      const threats = this.monsters.filter(other => other.intent)
+      const shot = this.anims.some(a => a.hostile)
+      const busy = threats.length + Number(shot) >= 2
+      if (!busy && !shot && !threats.some(other => other.intent.push)) {
+        next = planPush(m, this.hero, occupied, this.grid, this.barriers)
+      }
+      if (!next) next = chooseStep(m, this.hero, ahead, occupied, this.random)
       if (!next) { m.moveDelay = 180; return }
       if (next.intent) {
+        if (busy) { m.moveDelay = 180; return }
         m.intent = next.intent
-        m.warnTime = next.warnTime
+        m.warnTime = next.intent.push ? (this.levelNum < 15 ? 1250 : 1000) : next.warnTime
         return
       }
       if (m.cooldown > 0) m.cooldown--
@@ -1024,23 +1126,73 @@ class GameScene {
     m.moveElapsed = 0
   }
 
+  atPortal(portal) {
+    const p = this.gridToScreen(portal.col, portal.row)
+    return Math.abs(this.hero.animX - p.x) < TILE_W * 0.28 &&
+      Math.abs(this.hero.animY - p.y) < TILE_H * 0.28
+  }
+
+  checkPortal() {
+    // Finger paths may cross a hole en route to a shot. Only a deliberate
+    // tap on that hole, or walking onto it with the stick, triggers travel.
+    // The stick snaps to the nearest tile on release. Small nudges that
+    // remain in this tile shouldn't count as stepping out and back in.
+    const landing = this.arrivalPortal
+    if (landing && this.hero.col === landing.col && this.hero.row === landing.row) return
+    this.arrivalPortal = null
+    const portal = this.portals.find(p => this.atPortal(p))
+    if (portal && (this.controlMode === 'gamepad' || this.portalTarget === portal)) {
+      this.changeFloor(portal.to, true)
+    }
+  }
+
+  changeFloor(floorIndex, viaPortal) {
+    this.state = 'climbing'
+    this.clearControlInput()
+    this.heroAnim = null
+    this.heroMoving = false
+    this.climbTimer = viaPortal ? 660 : 1100
+    this.nextFloor = {
+      floorIndex, levelNum: this.levelNum, rm: this.rm, viaPortal, duration: this.climbTimer,
+      theme: this.route ? themeForLevel(this.route[floorIndex]) : this.theme,
+      map: this.rooms.get(floorIndex)?.grid || this.getLevelData(this.levelNum, floorIndex).map,
+    }
+    this.audio.playSound('yahoo')
+    return true
+  }
+
+  arriveOnFloor() {
+    const from = this.floorIndex
+    const { floorIndex, viaPortal } = this.nextFloor
+    const returning = this.rooms.has(floorIndex)
+    this.rooms.set(from, freezeFloor(this))
+    this.floorIndex = floorIndex
+    this.initFloor()
+    // Fresh, automatic ascents keep the original opening shot. Returning to
+    // a live floor uses its protected entrance, even after a non-adjacent clear.
+    if (viaPortal || returning) {
+      const portal = this.portals.find(p => p.to === from) || this.portals[0]
+      this.arrivalPortal = portal
+      this.hero.col = portal.col
+      this.hero.row = portal.row
+      this.updateHeroAnim()
+      this.invincibleTime = 800
+      this.stopHeroCheck = true
+      this.hint = {
+        text: this.clearedFloors.has(floorIndex) ? '本层已清空，走地洞返回' : '走出洞口，再踩入即可返回',
+        until: this.elapsed + 1800,
+      }
+    }
+  }
+
   checkWinCondition() {
     if (this.state !== 'playing' || this.gameMode !== GAME_MODE.NORMAL) return
     if (this.monsters.length || !this.monsterQueue.length || this.monsterSpawnIndex < this.monsterQueue.length) return
-    if (this.floorIndex + 1 < this.floorCount) {
-      this.state = 'climbing'
-      this.clearControlInput()
-      this.climbTimer = 1100
-      const floorIndex = this.floorIndex + 1
-      this.nextFloor = {
-        floorIndex, levelNum:this.levelNum, rm:this.rm,
-        theme:this.route ? themeForLevel(this.route[floorIndex]) : this.theme,
-        map:this.getLevelData(this.levelNum, floorIndex).map
-      }
-      this.audio.playSound('yahoo')
-      return
-    }
-    this.finishLevel(true)
+    if (this.clearedFloors.has(this.floorIndex)) return
+    this.clearedFloors.add(this.floorIndex)
+    const next = nextUncleared(this.floorIndex, this.floorCount, this.clearedFloors)
+    if (next >= 0) this.changeFloor(next, false)
+    else this.finishLevel(true)
   }
 
   finishLevel(won) {
@@ -1066,13 +1218,15 @@ class GameScene {
       }
     }
     // Replaying an earlier stage must never move the continue button backward.
+    if (this.levelNum >= data.unlockedLevel) {
+      data.blood = won ? this.blood : HERO_INIT_BLOOD
+      data.boxProp = this.boxProp
+    }
     data.unlockedLevel = Math.max(data.unlockedLevel, this.levelNum + (won ? 1 : 0))
     data.currentLevel = data.unlockedLevel
     if (data.unlockedLevel > CAMPAIGN_LENGTH) {
       data.endlessLevel = Math.max(data.endlessLevel || 0, data.unlockedLevel)
     }
-    data.blood = HERO_INIT_BLOOD
-    data.boxProp = this.boxProp
     this.storage.saveGameData(data)
   }
 
@@ -1103,8 +1257,7 @@ class GameScene {
     if (this.state === 'climbing') {
       this.climbTimer -= dt
       if (this.climbTimer <= 0) {
-        this.floorIndex++
-        this.initFloor()
+        this.arriveOnFloor()
       }
       return
     }
@@ -1116,6 +1269,7 @@ class GameScene {
       return
     }
     this.elapsed += dt
+    this.stunTime = Math.max(0, this.stunTime - dt)
     if (this.comboTimer > 0) {
       this.comboTimer = Math.max(0, this.comboTimer - dt)
       if (this.comboTimer === 0) this.combo = 0
@@ -1140,6 +1294,8 @@ class GameScene {
     }
     this.stepManual(dt)
     if (this.state !== 'playing') return
+    updateDevices(this)
+    if (this.state !== 'playing') return
 
     // Barrier animations
     for (let i = this.anims.length - 1; i >= 0; i--) {
@@ -1153,23 +1309,22 @@ class GameScene {
         const nextCol = Math.round((nextX - GRID_ORIGIN_X) / TILE_W)
         const nextRow = Math.round((nextY - GRID_ORIGIN_Y) / TILE_H)
         if (this.barriers.some(other => other !== b && other.col === nextCol && other.row === nextRow)) {
-          const stop = this.gridToScreen(b.col, b.row)
-          b.animX = stop.x; b.animY = stop.y; b.moving = false
-          this.anims.splice(i, 1)
-          this.audio.playSound('box')
+          this.stopBox(i)
           continue
         }
         this.grid[b.row][b.col] = 0
         b.animX = nextX; b.animY = nextY
         b.col = nextCol; b.row = nextRow
         this.grid[b.row][b.col] = BARRIER.BOX
-        for (const m of [...this.monsters]) if (this.overlaps(b, m)) this.killMonster(m)
+        if (anim.hostile && Math.abs(b.animX - this.hero.animX) < TILE_W * 0.7 &&
+            Math.abs(b.animY - this.hero.animY) < TILE_H * 0.7) {
+          this.hitByBox(b)
+          if (this.state !== 'playing') return
+          continue
+        }
+        for (const m of [...this.monsters]) if (this.overlaps(b, m)) this.killMonster(m, anim.hostile)
       }
-      if (t >= 1) {
-        anim.barrier.moving = false
-        this.audio.playSound('box')
-        this.anims.splice(i, 1)
-      }
+      if (t >= 1) this.stopBox(i)
     }
 
     if (this._tutorialAdvancePending && !this.heroMoving && this.anims.length === 0) {
@@ -1192,6 +1347,7 @@ class GameScene {
       }
       if (m.warnTime > 0) {
         m.warnTime = Math.max(0, m.warnTime - dt)
+        if (m.intent?.push && (m.intent.box.moving || !this.barriers.includes(m.intent.box))) m.warnTime = 0
         if (!m.warnTime) this.moveMonster(m)
         continue
       }
@@ -1206,7 +1362,7 @@ class GameScene {
         // entering. Resolve the impact when their feet meet, even after landing.
         if (this.grid[m.row][m.col] === BARRIER.BOX) {
           const crate = this.getBarrierAt(m.col, m.row)
-          if (crate && !crate.moving && this.overlaps(crate, m)) this.killMonster(m)
+          if (crate && !crate.moving && this.overlaps(crate, m)) this.killMonster(m, crate.lastPushHostile)
         }
       } else {
         // Animation finished — decide next move immediately (no gap)
@@ -1215,7 +1371,7 @@ class GameScene {
     }
 
     for (const anim of this.anims) {
-      for (const m of [...this.monsters]) if (this.overlaps(anim.barrier, m)) this.killMonster(m)
+      for (const m of [...this.monsters]) if (this.overlaps(anim.barrier, m)) this.killMonster(m, anim.hostile)
     }
 
     // Hand pointer bob animation
@@ -1242,6 +1398,7 @@ class GameScene {
     }
 
     this.checkWinCondition()
+    if (this.state === 'playing' && !this.stunTime && this.portals.length) this.checkPortal()
   }
 
   getDrawList() { return getDrawList(this) }

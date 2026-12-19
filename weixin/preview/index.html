@@ -72,7 +72,7 @@
   .mode input:checked + span { color: #382332; background: var(--gold); font-weight: 700 }
   .trials { margin: 12px 0 18px }
   .trials button {
-    display: flex; align-items: center; width: 100%; min-height: 48px;
+    display: flex; align-items: center; width: 100%; min-height: 42px;
     border-bottom: 1px solid var(--line); text-align: left; font-size: 15px;
   }
   .trials b { width: 52px; color: #a1e0d9; font: 600 14px/1.5 ui-monospace, monospace }
@@ -106,7 +106,7 @@
   <header>
     <div class="edition">微信小游戏 · 本地预览</div>
     <h1>冒险仓库</h1>
-    <p>和小猫信使一起，用木箱击退怪物，闯过四片秘境的 120 关。</p>
+    <p>带着剩余的心闯过 120 关。小心火角怪，它也会瞄准你推箱！</p>
     <dl>
       <dt>点按</dt>
       <dd>点地面走位，点身旁的木箱推出。</dd>
@@ -114,6 +114,8 @@
       <dd>按住木箱，朝目标方向滑动。小猫会走到箱子后面，一把推出。</dd>
       <dt>双手操作</dt>
       <dd>拖动左侧摇杆移动，用右侧按钮推箱。</dd>
+      <dt>地洞与机关</dt>
+      <dd>点地洞往返楼层，踩机关发动攻击。带红色叹号的机关可能误伤自己。</dd>
     </dl>
     <a class="mobile" href="#trials">关卡测试 ↓</a>
   </header>
@@ -127,10 +129,17 @@
         <label><input type="radio" name="mode" value="preview"><span>查看布局</span></label>
       </div>
       <div class="trials">
-        <button data-level="4"><b>04</b>樱花双层</button>
-        <button data-level="5"><b>05</b>冰狼登场</button>
-        <button data-level="7"><b>07</b>熔火追逐</button>
-        <button data-level="16"><b>16</b>三层试炼</button>
+        <button data-level="3"><b>03</b>火角怪推箱</button>
+        <button data-level="4"><b>04</b>地洞往返</button>
+        <button data-level="5"><b>05</b>冰狼与落雷</button>
+        <button data-level="6"><b>06</b>冰原龙卷</button>
+        <button data-level="7"><b>07</b>喷火与碎箱补给</button>
+        <button data-level="9"><b>09</b>限时补给</button>
+        <button data-level="10"><b>10</b>延时雷电</button>
+        <button data-level="11"><b>11</b>危险落雷</button>
+        <button data-level="14"><b>14</b>击杀解锁火雷</button>
+        <button data-level="16"><b>16</b>三层组合机关</button>
+        <button data-level="19"><b>19</b>限时蓄雷补给</button>
         <button data-level="120"><b>120</b>最终挑战</button>
       </div>
     </fieldset>

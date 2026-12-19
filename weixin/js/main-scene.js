@@ -70,9 +70,11 @@ class MainScene {
       flash(ctx, x, y, 13 + wave * 5, '#fffaa0')
     const n = this.level
     const stage = n > CAMPAIGN_LENGTH ? '无尽 ' + (n - CAMPAIGN_LENGTH) : '第 ' + n + ' 关'
-    box(ctx, 147, 599, 346, 62, 30, 'rgba(22,40,59,.92)', '#fff5c9', 4)
-    star(ctx, 186, 630, 20)
-    label(ctx, stage + '  ·  ' + themeForLevel(n).title, 336, 632, 27)
+    box(ctx, 111, 599, 418, 62, 30, 'rgba(22,40,59,.92)', '#fff5c9', 4)
+    star(ctx, 148, 630, 19)
+    label(ctx, stage + '  ·  ' + themeForLevel(n).title, 292, 632, 26)
+    drawActor(ctx, actors, 'prop_3', 442, 653, 47)
+    label(ctx, '×' + (n === 1 ? 3 : this.data.blood), 485, 632, 26, '#fff7cf')
     button(ctx, START, n === 1 ? '开始冒险' : '继续冒险', 'gold', 53, this.pressed === START)
     if (this.level > 1) {
       for (const [b, key] of [

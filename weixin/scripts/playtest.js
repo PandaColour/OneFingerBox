@@ -4,8 +4,9 @@
 // This is a greedy player, not a solver. Losses help flag balancing questions.
 const assert = require('node:assert/strict')
 const { GameScene } = require('../js/game-scene')
-const { BARRIER, PROP, TILE_W, TILE_H } = require('../js/config')
+const { BARRIER, PROP, TILE_W, TILE_H, HERO_MAX_BLOOD } = require('../js/config')
 const { CAMPAIGN_LENGTH, floorCount } = require('../js/campaign')
+const { normalizeData } = require('../js/storage')
 
 const directions = [[0, 1], [1, 0], [0, -1], [-1, 0]]
 const key = p => p.col + ',' + p.row
@@ -20,6 +21,7 @@ function chooseTap(scene) {
   const queue = [start]
   const visited = new Set([key(start)])
   const danger = new Set()
+  const holes = new Set(scene.portals.map(key))
   for (const m of scene.monsters) {
     danger.add(key(m))
     if (m.intent) {
@@ -41,17 +43,24 @@ function chooseTap(scene) {
     const cell = queue[i]
     const prop = scene.props.find(p => p.row === cell.row && p.col === cell.col)
     if (prop) {
-      const reward = prop.type === PROP.BOMB ? 16 : prop.type === PROP.REDHEART && scene.blood < 3 ? 9 : 3
+      const reward = prop.type === PROP.BOMB ? 16 : prop.type === PROP.REDHEART && scene.blood < HERO_MAX_BLOOD ? (scene.blood === 1 ? 14 : 9) : 3
       consider(cell, cell, reward)
+    }
+    const plate = scene.devices.find(p => p.row === cell.row && p.col === cell.col)
+    if (plate && !plate.risky && !plate.pressed && !plate.firesAt && scene.elapsed >= plate.readyAt) {
+      const power = plate.elements.includes('vortex') ? 12 : plate.elements.includes('bolt') ? 10 : 5
+      consider(cell, cell, plate.delay ? 4 : power)
     }
     for (const [dc, dr] of directions) {
       const col = cell.col + dc, row = cell.row + dr
       const next = { col, row }
       if (!scene.isBlocked(col, row)) {
+        // The bot taps each step as a destination. Walk past a hole using
+        // a tap beyond it, just as a player would, to avoid a floor change.
         if (visited.has(key(next))) continue
         visited.add(key(next))
         const risky = !scene.invincibleTime && danger.has(key(next))
-        queue.push({ col, row, first: cell.first || next, cost: cell.cost + 0.7 + (risky ? 8 : 0) })
+        queue.push({ col, row, first: cell.first || (holes.has(key(next)) ? null : next), cost: cell.cost + 0.7 + (risky ? 8 : 0) })
         continue
       }
       const box = scene.getBarrierAt(col, row)
@@ -69,31 +78,42 @@ function chooseTap(scene) {
       // Break jammed boxes for items and open routes when no shot is lined up.
       if (!length && scene.props.length < 2) reward = 2.5
       // If the player keeps changing targets, commit to a nearby crate.
+      if (!cell.first && holes.has(key(cell)) && key(cell) !== key(start)) continue
       consider(cell, box, idle ? 5 : reward + length * 0.1)
     }
   }
   return tap
 }
 
-function run(level, seed) {
+function run(level, seed, save = normalizeData({ unlockedLevel: level }), explore = false) {
   Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const storage = {
-    loadGameData: () => ({ currentLevel: level, unlockedLevel: level, levelStars: {} }),
-    saveGameData() {},
+    loadGameData: () => normalizeData(save),
+    saveGameData: data => Object.assign(save, normalizeData(data)),
   }
   const scene = new GameScene({}, { stopBGM() {}, playSound() {} }, storage, () => {})
   scene.show({ level })
+  assert.equal(scene.blood, save.blood)
   let ms = 0, nextTap = 0
+  let seekUpperFloors = explore && scene.floorCount > 1
+  let visits = 0
   while (ms < 120000 * scene.floorCount && ['playing', 'climbing'].includes(scene.state)) {
     if (ms >= nextTap && scene.state === 'playing' && !scene.heroMoving) {
-      const tap = chooseTap(scene)
+      // During a continuous expedition walk to the top first, then fight back
+      // down. If a crate blocks a hole, fight through the normal route.
+      const hole = seekUpperFloors && scene.portals.find(p => p.to > scene.floorIndex)
+      if (!hole || ms > 9000) seekUpperFloors = false
+      const tap = seekUpperFloors ? hole : chooseTap(scene)
       if (tap) {
         const pos = scene.gridToScreen(tap.col, tap.row)
         scene.onTouchEnd(pos.x + TILE_W / 2, pos.y + TILE_H / 2)
       }
       nextTap = ms + 200
     }
+    const from = scene.floorIndex
+    const entered = scene.nextFloor?.viaPortal
     scene.update(20)
+    if (from !== scene.floorIndex && entered) visits++
     ms += 20
     assert.equal(new Set(scene.monsters.map(key)).size, scene.monsters.length, 'enemy stack')
     assert.equal(new Set(scene.barriers.map(key)).size, scene.barriers.length, 'barrier stack')
@@ -103,7 +123,32 @@ function run(level, seed) {
       assert.ok(!obstacle || obstacle.moving, 'enemy inside a stationary obstacle on level ' + level)
     }
   }
-  return { state: scene.state, kills: scene.kills, floor: scene.floorIndex + 1, ms }
+  if (scene.state === 'win') {
+    assert.equal(save.unlockedLevel, level + 1)
+    assert.equal(save.blood, scene.blood)
+    if (level > 1) assert.equal(scene.clearedFloors.size, scene.floorCount)
+  }
+  return { state: scene.state, kills: scene.kills, floor: scene.floorIndex + 1, ms, visits }
+}
+
+function journey() {
+  const save = normalizeData()
+  const starts = [0, 0, 0, 0, 0, 0]
+  let retries = 0, transfers = 0
+  for (let n = 1; n <= CAMPAIGN_LENGTH + 1; n++) {
+    for (let attempt = 0; ; attempt++) {
+      assert.ok(attempt < 50, 'stuck at ' + n)
+      assert.equal(save.unlockedLevel, n)
+      starts[save.blood]++
+      const trial = run(n, n * 1000 + attempt, save, true)
+      transfers += trial.visits
+      if (trial.state === 'win') break
+      assert.equal(trial.state, 'lose', 'timeout at ' + n)
+      assert.equal(save.blood, 3)
+      retries++
+    }
+  }
+  console.log({ cleared: Object.keys(save.levelStars).length, retries, transfers, startsByHeartCount: starts.slice(1) })
 }
 
 const args = process.argv.slice(2)
@@ -115,6 +160,7 @@ const runs = Number(process.env.RUNS || 5)
 assert.ok(Number.isInteger(runs) && runs > 0, 'RUNS must be a positive integer')
 const random = Math.random
 try {
+  if (args.includes('--journey')) return journey()
   const results = levels.map(level => {
     assert.ok(Number.isInteger(level) && level > 0, 'choose a positive level number')
     const trials = Array.from({ length: runs }, (_, i) => run(level, level * 1000 + i))

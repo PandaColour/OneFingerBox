@@ -38,6 +38,9 @@ class SceneManager {
     const { state, floorIndex } = s
     s.update(dt)
     if (s.state !== state || s.floorIndex !== floorIndex) this.touches.clear()
+    else if (s.stunTime > 0) {
+      for (const [id, touch] of this.touches) if (touch.kind !== 'pause') this.touches.delete(id)
+    }
   }
 
   render() {
@@ -80,6 +83,7 @@ class SceneManager {
   touchRegion(x, y, sx, sy) {
     if (this.currentSceneName === 'game' && this.currentScene.state === 'playing') {
       if (contains(PAUSE, x, y)) return 'pause'
+      if (this.currentScene.stunTime > 0) return 'ignore'
       for (const kind of ['joystick', 'strike']) if (inCircle(this.controlLayout[kind], sx, sy)) return kind
       return x >= 0 && x <= 640 && y >= 110 && y <= 830 ? 'board' : 'ignore'
     }

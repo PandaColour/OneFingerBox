@@ -84,7 +84,7 @@ test('hero takes 220 ms per tile, shoes double speed without stacking and damage
   s.heroHurt(); assert.equal(stepDuration(), base)
   s.collectProp({ type: PROP.REDHEART, col: 2, row: 5 })
   s.collectProp({ type: PROP.REDHEART, col: 2, row: 5 })
-  assert.equal(s.blood, 3)
+  assert.equal(s.blood, 4)
 })
 
 test('themes alternate every two levels without changing maps or hero geometry', () => {
@@ -589,7 +589,7 @@ test('floor transitions preserve life and score, clearing the last floor saves e
   assert.equal(saved.bestScore, s.score)
   assert.equal(saved.bestCombo, s.bestCombo)
   assert.equal(saved.levelStars[level], 3)
-  assert.equal(saved.blood, 3)
+  assert.equal(saved.blood, 2)
   s.show({ level })
   assert.equal(s.floorIndex, 0)
   assert.equal(s.kills, 0)

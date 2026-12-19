@@ -1,7 +1,8 @@
 const { TILE_H, TILE_W, BARRIER } = require('./config')
 const { sprite } = require('./scenery')
 const { drawActor } = require('./actors')
-const { disc, flash, line, label, INK } = require('./ui-controls')
+const { disc, flash, line, label, star, INK } = require('./ui-controls')
+const { dropHeight, drawSupplyTime } = require('./device-art')
 // Cocos localZOrder is the current row, increasing towards the viewer.
 // Use interpolated feet, never the destination grid row while an object moves.
 // Props keep ZoneLayer's row-1; equal depths use stable scene insertion order.
@@ -52,7 +53,18 @@ function drawWorld(s, ctx) {
       )
       ctx.globalAlpha = 1
       // A small marker stays with the courier when the board is crowded.
-      if (s.levelNum !== 1 || !s.handVisible) {
+      if (s.stunTime > 0) {
+        for (let i = 0; i < 3; i++) {
+          const angle = (i * 2 * Math.PI) / 3 + time / 84
+          star(ctx, cx + Math.cos(angle) * 29, feet - 91 + Math.sin(angle) * 8, 10)
+        }
+      } else if (s.arrivalPortal) {
+        // The courier covers the return hole. Keep its destination visible.
+        const up = s.arrivalPortal.to > s.floorIndex
+        const cy = feet - 97 + bob * 3
+        disc(ctx, cx, cy, 20, '#140e32', up ? '#47fff4' : '#ffc0ff', 3)
+        label(ctx, (up ? '↑' : '↓') + (s.arrivalPortal.to + 1), cx, cy, 22, '#fff')
+      } else if (s.levelNum !== 1 || !s.handVisible) {
         const top = feet - 94 + Math.sin(time / 220) * 3
         line(
           ctx,
@@ -93,9 +105,11 @@ function drawWorld(s, ctx) {
       }
     } else {
       shadow(ctx, cx, feet, 43)
-      disc(ctx, cx, feet - 29 + bob * 3, 28, 'rgba(255,251,158,.54)', '#fff6af', 2)
-      drawActor(ctx, images.actors, 'prop_' + e.type, cx, feet - 2 + bob * 3, 55, time)
-      flash(ctx, cx + 21, feet - 50 - bob * 2, 8)
+      const base = feet - dropHeight(s, e)
+      disc(ctx, cx, base - 29 + bob * 3, 28, 'rgba(255,251,158,.54)', '#fff6af', 2)
+      drawActor(ctx, images.actors, 'prop_' + e.type, cx, base - 2 + bob * 3, 55, time)
+      flash(ctx, cx + 21, base - 50 - bob * 2, 8)
+      drawSupplyTime(ctx, e, cx, base - 8, time)
     }
   }
 }
