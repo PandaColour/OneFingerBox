@@ -5,6 +5,7 @@ const path = require('node:path')
 const vm = require('node:vm')
 const { AudioManager } = require('../js/audio-manager')
 const { startGame } = require('../js/runtime')
+const { IMAGE_FILES } = require('../js/config')
 
 test('audio contexts are bounded and disposed when app hides or sound is disabled', () => {
   const contexts = []
@@ -45,8 +46,7 @@ test('runtime cancels interrupted touches and auto-pauses on hide without losing
   const app = startGame()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(app.ready, true)
-  assert.ok(loadingText.includes('冒险仓库'), 'loading page identifies the same game as the main menu')
-  assert.ok(loadingText.every(text => text === '冒险仓库' || /^[\d%↻]+$/.test(text)), loadingText.join('|'))
+  assert.deepEqual(loadingText, [], 'cached images should not flash a loading screen')
   assert.equal(callbacks.ShareAppMessage().title, '冒险仓库：用箱子击退怪物！')
   assert.equal(frames.length, 1)
   app.scenes.showScene('game', { level: 1 })
@@ -188,4 +188,73 @@ test('browser adapter emits WeChat-like multi-pointer touch payloads including m
     ['TouchCancel', [6], [5]],
     ['TouchEnd', [], [6]],
   ])
+})
+
+test('slow launch shows decoded cover early, keeps retry visible and ignores stale callbacks', async t => {
+  const errors = [], frames = [], pending = [], text = [], images = []
+  const ctx = new Proxy({
+    fillText(value) { text.push(value) },
+    drawImage(img) { images.push(img) },
+  }, { get: (o, k) => k in o ? o[k] : () => {} })
+  const old = { wx: global.wx, raf: global.requestAnimationFrame }
+  t.after(() => { global.wx = old.wx; global.requestAnimationFrame = old.raf })
+  t.mock.method(console, 'error', message => errors.push(message))
+  global.requestAnimationFrame = frame => frames.push(frame)
+  let down, up, resize
+  global.wx = {
+    createCanvas: () => ({ getContext: () => ctx }),
+    createImage() { const image = {}; pending.push(image); return image },
+    getWindowInfo: () => ({ windowWidth: 390, windowHeight: 844, pixelRatio: 3 }),
+    getStorageSync: () => '{"musicEnabled":false}',
+    onTouchStart(fn) { down = fn },
+    onTouchEnd(fn) { up = fn },
+    onWindowResize(fn) { resize = fn },
+  }
+  function draw() {
+    text.length = images.length = 0
+    assert.equal(frames.length, 1)
+    frames.shift()()
+  }
+  const game = startGame()
+  draw()
+  assert.deepEqual(text, ['冒险仓库', '0%'])
+  const first = pending.splice(0)
+  const find = (images, key) => images.find(image => image.src === IMAGE_FILES[key])
+  const avatar = find(first, 'avatar'), logo = find(first, 'wordmark'), cover = find(first, 'depot')
+  const missing = find(first, 'actors')
+  const late = first.filter(img => ![avatar, logo, cover, missing].includes(img))
+  avatar.onload()
+  draw()
+  assert.deepEqual(images, [avatar], 'the small avatar is visible while the cover decodes')
+  logo.onload()
+  cover.onload()
+  draw()
+  assert.deepEqual(images, [cover, logo])
+  assert.deepEqual(text, [Math.round(300 / first.length) + '%'])
+  assert.deepEqual(game.scenes.rm.images, {})
+  missing.onerror()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(errors.length, 1)
+  draw()
+  assert.deepEqual(text, ['加载失败，轻触重试'])
+  late[0].onload()
+  resize()
+  draw()
+  assert.deepEqual(text, ['加载失败，轻触重试'])
+  const tap = { changedTouches: [{ identifier: 42, clientX: 110, clientY: 370 }] }
+  down(tap)
+  up(tap)
+  for (const img of late.slice(1)) img.onload()
+  draw()
+  assert.deepEqual(text, ['0%'])
+  assert.deepEqual(images, [cover, logo], 'reuse the prior cover until replacements decode')
+  for (const img of pending) {
+    if (img.src === IMAGE_FILES.avatar) img.onerror()
+    else img.onload()
+  }
+  await new Promise(resolve => setImmediate(resolve))
+  draw()
+  assert.equal(game.ready, true)
+  assert.deepEqual(images, [find(pending, 'depot'), find(pending, 'wordmark')])
+  assert.ok(text.includes('开始冒险'))
 })

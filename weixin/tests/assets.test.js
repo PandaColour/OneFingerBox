@@ -28,12 +28,21 @@ function jpegSize(data) {
   assert.fail('Missing JPEG frame header')
 }
 
+test('courier avatar has a lightweight square runtime image and an opaque upload PNG', () => {
+  const icon = fs.readFileSync(path.join(root, config.IMAGE_FILES.avatar))
+  assert.deepEqual(jpegSize(icon), [384, 384])
+  const png = fs.readFileSync(path.join(root, '../docs/art/journey/avatar.png'))
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [512, 512])
+  assert.equal(png[25], 2, 'RGB without alpha, safe to crop in the uploader')
+})
+
 test('menu and four theme panoramas are distinct and sized for the scenery renderer', () => {
   const hashes = new Set()
-  for (const key of ['valley', ...Object.keys(THEMES)]) {
+  for (const key of ['depot', ...Object.keys(THEMES)]) {
     const file = config.IMAGE_FILES[key]
     const data = fs.readFileSync(path.join(root, file))
-    assert.deepEqual(jpegSize(data), [1280, key === 'valley' ? 2880 : 1320], file)
+    assert.deepEqual(jpegSize(data), key === 'depot' ? [941, 1672] : [1280, 1320], file)
     hashes.add(createHash('sha256').update(data).digest('hex'))
   }
   assert.equal(hashes.size, 5)

@@ -86,22 +86,22 @@ test('ground covers the tap grid, stays fixed on replay and changes on the next 
   }
 })
 
-test('menu and themed scenery cover phone and tablet margins without sampling outside the images', () => {
+test('themed scenery covers phone and tablet margins without sampling outside the images', () => {
   const images = Object.fromEntries(Object.keys(IMAGE_FILES).map(key => [key, { key }]))
-  for (const theme of [null, ...Object.values(THEMES)]) {
+  for (const theme of Object.values(THEMES)) {
     for (const view of [{ x: 0, y: -162, w: 640, h: 1400 }, { x: -110, y: -50, w: 860, h: 1150 }]) {
       const ctx = recorder()
       backdrop(ctx, images, view, theme)
       const segments = []
       for (const [img, sx, sy, sw, sh, x, y, w, h] of ctx.calls) {
-        assert.equal(img, images[theme?.id || 'valley'])
-        assert.ok(sx >= 0 && sy >= 0 && sw > 0 && sh > 0 && sx + sw <= 1280 && sy + sh <= (theme ? 1320 : 2880))
+        assert.equal(img, images[theme.id])
+        assert.ok(sx >= 0 && sy >= 0 && sw > 0 && sh > 0 && sx + sw <= 1280 && sy + sh <= 1320)
         assert.deepEqual([x, w], [view.x, view.w])
         assert.ok(h > 0)
         segments.push([y, y + h])
       }
       // With no side margins the full-width board covers the middle of the phone.
-      if (theme && view.x === 0) segments.push([119, 847])
+      if (view.x === 0) segments.push([119, 847])
       let edge = view.y
       for (const [start, end] of segments.sort((a, b) => a[0] - b[0])) {
         assert.ok(start <= edge, 'unpainted gap above ' + start)

@@ -1,4 +1,5 @@
 const { drawActor } = require('./actors')
+const { drawAvatar } = require('./branding')
 const { drawPortal, drawPlate } = require('./device-art')
 const { CAMPAIGN_LENGTH } = require('./campaign')
 const { INK, contains, box, label, icon, panel, button, star } = require('./ui-controls')
@@ -85,6 +86,7 @@ class SettingScene {
       return
     }
     panel(ctx, 45, 95, 550, 738)
+    drawAvatar(ctx, this.rm.images?.avatar, 320, 78, 48)
     label(ctx, this.fromGame ? '休息一下' : '冒险设置', 320, 163, 48, INK)
     button(ctx, BACK, this.fromGame ? '继续游戏' : '返回首页')
     for (const [r, enabled, name] of [

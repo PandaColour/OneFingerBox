@@ -21,10 +21,11 @@ function frame(key, time, moving, pushing) {
   return cell
 }
 
-test('actor and title textures have the expected dimensions', () => {
+test('actor atlas, title and archived courier have the expected dimensions', () => {
   for (const [file, width, height] of [
     [IMAGE_FILES.actors, 8 * ACTOR_SIZE, 6 * ACTOR_SIZE],
-    [IMAGE_FILES.courier, 576, 576],
+    [IMAGE_FILES.wordmark, 1300, 510],
+    ['../docs/art/journey/courier.png', 576, 576],
   ]) {
     const png = fs.readFileSync(path.resolve(__dirname, '..', file))
     assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')

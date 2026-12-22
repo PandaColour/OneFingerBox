@@ -1,18 +1,15 @@
+const { drawCover } = require('./opening')
 const { flash, disc, box, line, ramp } = require('./ui-controls')
 
 // Environment art extends beneath the safe area. The playfield remains square
 // to the camera regardless of how much of the sky is visible.
 function backdrop(ctx, images, view, theme) {
   const { x, y, w, h } = view
-  const img = images?.[theme ? theme.id : 'valley']
+  if (!theme) return drawCover(ctx, images, view)
+  const img = images?.[theme.id]
   if (!img) {
-    ctx.fillStyle = theme?.panel || '#135276'
+    ctx.fillStyle = theme.panel || '#135276'
     ctx.fillRect(x, y, w, h)
-    return
-  }
-  if (!theme) {
-    ctx.drawImage(img, 0, 0, 1280, 1760, x, y, w, 570 - y + 1)
-    ctx.drawImage(img, 0, 1760, 1280, 1120, x, 570, w, h + y - 570)
     return
   }
   ctx.drawImage(img, 0, 0, 1280, 518, x, y, w, 145 - y)
@@ -34,6 +31,7 @@ function atmosphere(ctx, v, theme, time) {
     const cy = t === 3 ? v.y + v.h - (y - v.y) : y
     if (theme && cy > 118 && cy < 840) continue
     const x = v.x + ((i * 153.39) % v.w) + Math.sin(seed + time * 0.001) * 17
+    if (!theme && x > 75 && x < 565 && cy < 925) continue
     const size = 2 + ((i * 47) % 5)
     ctx.globalAlpha = 0.65 + 0.28 * Math.sin(time * 0.004 + i)
     if (t === 1) {

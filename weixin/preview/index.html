@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>冒险仓库 · 微信小游戏预览</title>
+<link rel="icon" type="image/jpeg" href="/assets/avatar.jpg">
 <style>
   :root {
     color-scheme: dark;
@@ -23,7 +24,7 @@
     content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
   }
   body::before {
-    background: url("/assets/valley.jpg") center 50% / cover;
+    background: url("/assets/depot.jpg") center 50% / cover;
     filter: blur(16px); transform: scale(1.1);
   }
   body::after {
@@ -41,9 +42,11 @@
   .edition::before { content: ""; width: 8px; height: 8px; transform: rotate(45deg); background: var(--gold) }
   h1, h2, p, dl, dd { margin: 0 }
   h1 {
-    color: #ffe39a; font-size: clamp(36px, 4.1vw, 53px); font-weight: 900; letter-spacing: .035em;
+    display: flex; align-items: center; gap: .26em; white-space: nowrap;
+    color: #ffe39a; font-size: clamp(32px, 3.4vw, 44px); font-weight: 900; letter-spacing: .035em;
     line-height: 1.25; margin: 15px 0; text-shadow: 0 3px #83402c, 0 6px 10px #0b102b70;
   }
+  h1 img { width: 1.24em; height: 1.24em; border-radius: 50%; outline: 2px solid #ffd877 }
   p, dd { color: var(--muted) }
   dl { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 30px }
   dt { margin-top: 18px; font-weight: 700 }
@@ -105,7 +108,7 @@
 <main>
   <header>
     <div class="edition">微信小游戏 · 本地预览</div>
-    <h1>冒险仓库</h1>
+    <h1><img src="/assets/avatar.jpg" alt="">冒险仓库</h1>
     <p>带着剩余的心闯过 120 关。小心火角怪，它也会瞄准你推箱！</p>
     <dl>
       <dt>点按</dt>

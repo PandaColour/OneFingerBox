@@ -87,10 +87,11 @@ const AUDIO_FILES = {
 
 // Image file paths
 const IMAGE_FILES = {
+  avatar: 'assets/avatar.jpg',
+  depot: 'assets/depot.jpg',
+  wordmark: 'assets/wordmark.png',
   actors: 'assets/actors.png',
-  courier: 'assets/courier.png',
   landscape: 'assets/landscape.png',
-  valley: 'assets/valley.jpg',
   normal: 'assets/vista-0.jpg',
   garden: 'assets/vista-1.jpg',
   ice: 'assets/vista-2.jpg',

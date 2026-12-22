@@ -338,13 +338,14 @@ function cover() {
     repeat(10, (i) => put(i * 84 - 126, 1278 + r(100), 1.8 + r(0.67), bush(0, i % 2)))
   return art + repeat(42, () => sparkle(r(640), r(1100), 0.42 + r(1.12)))
 }
-async function render(name, w, h, img) {
+async function render(name, w, h, img, directory = output) {
   await sharp(svg(w, h, img))
     .jpeg({ quality: 88, mozjpeg: true })
-    .toFile(path.join(output, name + '.jpg'))
+    .toFile(path.join(directory, name + '.jpg'))
 }
 async function build() {
-  await render('valley', 640, 1440, cover())
+  // The four panoramas depend on the random sequence consumed by the old cover.
+  await render('valley', 640, 1440, cover(), path.resolve(__dirname, '../../docs/art/journey'))
   for (let t = 0; t < 4; t++) {
     if (!t) define('<clipPath id="skyTrim"><rect x="0" y="0" width="640" height="260"/></clipPath>')
     await render(

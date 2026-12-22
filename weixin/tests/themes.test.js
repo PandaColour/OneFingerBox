@@ -19,8 +19,8 @@ test('two-level theme cycle keeps its atlas row and vista through the campaign a
   assert.equal(themeForLevel(4.9), THEMES.garden)
 })
 
-test('pause keeps the same scenery behind the panel and the main menu restores the valley', () => {
-  const images = { ice: {}, valley: {} }
+test('pause keeps the same scenery behind the panel and the main menu restores the depot', () => {
+  const images = { ice: {}, depot: {} }
   const calls = []
   const ctx = new Proxy({ drawImage(img) { calls.push(img) } }, {
     get: (target, key) => key in target ? target[key] : () => {},
@@ -35,7 +35,7 @@ test('pause keeps the same scenery behind the panel and the main menu restores t
   })
   for (const [name, paused, image] of [
     ['game', false, images.ice], ['setting', true, images.ice],
-    ['main', false, images.valley], ['setting', false, images.valley],
+    ['main', false, images.depot], ['setting', false, images.depot],
   ]) {
     calls.length = 0
     manager.currentSceneName = name

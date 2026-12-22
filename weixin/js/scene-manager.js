@@ -1,3 +1,4 @@
+const { drawProgress } = require('./opening')
 const { MainScene } = require('./main-scene')
 const { GameScene } = require('./game-scene')
 const { SettingScene } = require('./setting-scene')
@@ -43,15 +44,27 @@ class SceneManager {
     }
   }
 
-  render() {
-    if (!this.currentScene) return
-    const { ctx, view, currentScene: scene, controlLayout: pads } = this
-    const { game } = this.scenes
+  beginFrame() {
+    const { ctx } = this
     ctx.save()
     ctx.scale(this.dpr, this.dpr)
     ctx.translate(this.offsetX, this.offsetY)
     ctx.scale(this.scale, this.scale)
     ctx.imageSmoothingEnabled = true
+  }
+
+  renderLoading(progress, failed, art) {
+    this.beginFrame()
+    backdrop(this.ctx, art, this.view)
+    drawProgress(this.ctx, progress, failed)
+    this.ctx.restore()
+  }
+
+  render() {
+    if (!this.currentScene) return
+    const { ctx, view, currentScene: scene, controlLayout: pads } = this
+    const { game } = this.scenes
+    this.beginFrame()
     const content = pads ? game : this.scenes.main
     backdrop(ctx, this.rm.images, view, pads && game.theme)
     atmosphere(ctx, view, pads && game.theme, content.elapsed || 0)
@@ -211,13 +224,14 @@ class SceneManager {
       this.controlLayout = null
       this.scale = Math.min(w / 640, Math.max(1, bottom - top) / 960)
       this.offsetX = (w - 640 * this.scale) / 2
-      this.offsetY = top + (bottom - top - 960 * this.scale) / 2
+      this.offsetY = top + (bottom - top - 960 * this.scale) * 0.68
     }
     this.view = {
       x: -this.offsetX / this.scale,
       y: -this.offsetY / this.scale,
       w: w / this.scale,
       h: h / this.scale,
+      safeTop: (top - this.offsetY) / this.scale,
     }
   }
 

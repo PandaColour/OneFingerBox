@@ -18,12 +18,14 @@ class ResourceManager {
         ([key, src]) =>
           new Promise((resolve, reject) => {
             const img = wx.createImage()
-            img.onload = () => {
-              images[key] = img
-              if (attempt === this.attempt) onProgress(Math.round((++count / entries.length) * 100))
+            const finish = image => {
+              if (image) images[key] = image
+              if (attempt === this.attempt) onProgress(Math.round((++count / entries.length) * 100), key, image)
               resolve()
             }
-            img.onerror = () => reject(new Error('资源加载失败 ' + src))
+            img.onload = () => finish(img)
+            // The cosmetic portrait must never prevent a player from opening a save.
+            img.onerror = () => key === 'avatar' ? finish(null) : reject(new Error('资源加载失败 ' + src))
             img.src = src
           })
       )

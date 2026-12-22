@@ -2,7 +2,7 @@ const { ResourceManager } = require('./resource-manager')
 const { AudioManager } = require('./audio-manager')
 const { SceneManager } = require('./scene-manager')
 const storage = require('./storage')
-const { GAME_NAME, SHARE_TITLE } = require('./branding')
+const { SHARE_TITLE } = require('./branding')
 
 function startGame() {
   const canvas = wx.createCanvas()
@@ -24,30 +24,26 @@ function startGame() {
     scenes.handleTouch('cancel')
   }
 
-  function drawLoading() {
-    ctx.save()
-    ctx.fillStyle = '#123350'; ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.scale(scenes.dpr, scenes.dpr)
-    const x = scenes.screenW / 2, y = scenes.screenH / 2
-    ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = 'bold 26px sans-serif'
-    ctx.fillText(GAME_NAME, x, y - 60)
-    ctx.font = failed ? '52px sans-serif' : '26px sans-serif'
-    ctx.fillText(failed ? '↻' : progress + '%', x, y)
-    ctx.fillStyle = '#ffbf39'; ctx.fillRect(x - 100, y + 25, 200 * progress / 100, 6)
-    ctx.restore()
-  }
+  // Only decoded opening art is needed before the full image set is ready.
+  const cover = {}
+  let loadingChanged = true
 
   async function load() {
     if (loading || ready) return
-    loading = true; failed = false; progress = 0; drawLoading()
+    loading = true; failed = false; progress = 0; loadingChanged = true
     try {
-      await rm.loadAll(value => { progress = value; drawLoading() })
+      await rm.loadAll((value, key, image) => {
+        if (failed || ready) return
+        if (key === 'depot' || key === 'wordmark' || key === 'avatar') cover[key] = image
+        progress = value
+        loadingChanged = true
+      })
       ready = true
       scenes.showScene('main')
     } catch (error) {
       failed = true
       console.error(error.message)
-      drawLoading()
+      loadingChanged = true
     } finally { loading = false }
   }
 
@@ -59,6 +55,10 @@ function startGame() {
       // Short steps keep collision checks reliable even on a slow frame.
       for (let rest = dt; rest > 0; rest -= 16) scenes.update(Math.min(rest, 16))
       scenes.render()
+    } else if (!hidden && loadingChanged) {
+      // Coalesce image completions. A cached start can land directly on the menu.
+      scenes.renderLoading(progress, failed, cover)
+      loadingChanged = false
     }
     requestAnimationFrame(frame)
   }
@@ -106,9 +106,9 @@ function startGame() {
   })
   if (wx.onShow) wx.onShow(() => {
     hidden = false; lastTime = Date.now(); audio.resume(); scenes.resize()
-    if (!ready) drawLoading()
+    loadingChanged = true
   })
-  if (wx.onWindowResize) wx.onWindowResize(() => { cancelAllTouches(); scenes.resize(); if (!ready) drawLoading() })
+  if (wx.onWindowResize) wx.onWindowResize(() => { cancelAllTouches(); scenes.resize(); loadingChanged = true })
   if (wx.showShareMenu) wx.showShareMenu({ menus: ['shareAppMessage'] })
   if (wx.onShareAppMessage) wx.onShareAppMessage(() => ({ title: SHARE_TITLE }))
   load()

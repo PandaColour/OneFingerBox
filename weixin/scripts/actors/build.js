@@ -19,7 +19,7 @@ function render(frames, size) {
   return sharp(Buffer.from(svg)).resize(width, size)
 }
 
-async function save(name, image, size) {
+async function save(name, image, size, directory = '../../assets') {
   const data = await image.png({ compressionLevel: 9 }).toBuffer()
   const { data: pixels, info } = await sharp(data).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   for (let i = 0; i < info.width * info.height; ++i) {
@@ -29,7 +29,7 @@ async function save(name, image, size) {
     if (x % size && x % size < size - 1 && y % size && y % size < size - 1) continue
     if (pixels[4 * i + 3]) throw Error(`${name}: ink at cell edge, pixel ${x},${y}`)
   }
-  fs.writeFileSync(path.resolve(__dirname, '../../assets', name), data)
+  fs.writeFileSync(path.resolve(__dirname, directory, name), data)
   console.log(name, info.width * info.height / size ** 2, 'frames,', data.length, 'bytes')
 }
 
@@ -42,7 +42,7 @@ async function strip(frames, i) {
 }
 
 async function build() {
-  await save('courier.png', render([title()], 576), 576)
+  await save('courier.png', render([title()], 576), 576, '../../../docs/art/journey')
   const heroes = ACTOR_KEYS.slice(0, 4).map(key => pose => courier(key.slice(5), pose))
   const strips = [...heroes, ...monsters].map(draw => [0, 1, 2, 3].map(draw))
   strips.push(heroes.map(draw => draw(4)), props.map(draw => draw()))

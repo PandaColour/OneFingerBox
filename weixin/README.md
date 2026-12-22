@@ -6,6 +6,8 @@
 
 [四个世界的游戏画面](../docs/art/journey/gameplay.jpg) · [美术素材库](../docs/art/journey/README.md) · [角色与道具](../docs/art/journey/actors.png)
 
+[小程序头像上传原图](../docs/art/journey/avatar.png) · [圆形预览](../docs/art/journey/avatar-preview.png)
+
 ## 立即试玩
 
 直接打开生成的 [离线试玩页](release/冒险仓库-离线试玩.html)，或在本目录执行 `npm run dev`，访问 [本地预览](http://127.0.0.1:8765/)。主界面点「开始冒险」进入教学关，老玩家点「继续冒险」回到最远进度。微信游戏里没有选关页。

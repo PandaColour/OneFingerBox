@@ -13,7 +13,7 @@ function standalone() {
     if (!type) throw Error('Unknown media type for ' + file)
     media[file] = 'data:' + type + ';base64,' + fs.readFileSync(path.join(root, file)).toString('base64')
   }
-  const frame = read('preview/game.html').replace(/<script src="\/([^"]+)"><\/script>/g, (_, name) => {
+  const frame = read('preview/game.html').replace(/<link rel="icon"[^>]*>/, '').replace(/<script src="\/([^"]+)"><\/script>/g, (_, name) => {
     const js = name === 'bundle.js' ? bundle() : read(name)
     const preload =
       name === 'preview/wx-browser.js' ? 'window.OFB_PREVIEW_ASSETS = parent.OFB_PREVIEW_ASSETS;\n' : ''
@@ -22,14 +22,16 @@ function standalone() {
   const srcdoc = JSON.stringify(frame).replace(/</g, '\\u003c')
   return read('preview/index.html')
     .replace('src="/preview/game.html"', '')
-    .replace('url("/assets/valley.jpg")', 'var(--cover)')
+    .replace(/(src|href)="\/assets\/avatar.jpg"/g, 'data-avatar="$1"')
+    .replace('url("/assets/depot.jpg")', 'var(--cover)')
     .replace('微信小游戏 · 本地预览', '微信小游戏 · 离线试玩')
     .replace(
       '  const options =',
       () =>
         '  window.OFB_PREVIEW_ASSETS = ' +
         JSON.stringify(media) +
-        '\n  document.documentElement.style.setProperty("--cover", "url(" + OFB_PREVIEW_ASSETS["assets/valley.jpg"] + ")")' +
+        '\n  for (const el of document.querySelectorAll("[data-avatar]")) el[el.dataset.avatar] = OFB_PREVIEW_ASSETS["assets/avatar.jpg"]' +
+        '\n  document.documentElement.style.setProperty("--cover", "url(" + OFB_PREVIEW_ASSETS["assets/depot.jpg"] + ")")' +
         '\n  phone.srcdoc = ' +
         srcdoc +
         '\n  const options ='

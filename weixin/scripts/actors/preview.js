@@ -1,10 +1,11 @@
-// Optional contact sheet for the art archive. Uses the final runtime PNG pixels.
+// Optional contact sheet combining the archived courier and the runtime atlas.
 const path = require('node:path')
 const sharp = require('sharp')
 const { ACTOR_SIZE: size } = require('../../js/actors')
 const { GAME_NAME } = require('../../js/branding')
 const { glint } = require('./ink')
 const source = file => path.resolve(__dirname, '../../assets', file)
+const archive = file => path.resolve(__dirname, '../../../docs/art/journey', file)
 const width = 1480, height = 1390
 
 function text(value, x, y, pt, color, anchor = 'middle', extra = '') {
@@ -40,7 +41,7 @@ async function build() {
   let art = header() +
     heading('小猫信使', 61, 490) + heading('怪物', 827, 490) + heading('道具', 61, 1135) +
     '<path d="M789 467 V1329 M60 1074 H729" stroke="#d9c897" stroke-width="3" stroke-dasharray="7 9"/>'
-  const layers = [{ input: await sharp(source('courier.png')).resize(438).png().toBuffer(), left: 55, top: 2 }]
+  const layers = [{ input: await sharp(archive('courier.png')).resize(438).png().toBuffer(), left: 55, top: 2 }]
   async function add(i, x, y, diameter) {
     art += `<ellipse cx="${x}" cy="${y + diameter * 0.45}" rx="${diameter * 0.36}" ry="7" fill="#e8d6b0"/>`
     const input = await sharp(source('actors.png')).extract({
@@ -67,7 +68,7 @@ async function build() {
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" stroke-linejoin="round">${art}</svg>`
   await sharp(Buffer.from(svg)).composite(layers).png({ compressionLevel: 9 })
-    .toFile(path.resolve(__dirname, '../../../docs/art/journey/actors.png'))
+    .toFile(archive('actors.png'))
 }
 
 build().catch(error => { console.error(error); process.exitCode = 1 })
